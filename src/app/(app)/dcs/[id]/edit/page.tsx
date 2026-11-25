@@ -109,6 +109,7 @@ export default async function EditDcPage({
     partDescriptionSnapshot: dc.partDescriptionSnapshot,
     materialGrade: dc.materialGrade,
     materialType: dc.materialType,
+    materialCategory: dc.materialCategory,
     outwardQtyRw: dc.outwardQtyRw ? Number(dc.outwardQtyRw.toString()) : null,
     returningFgQuantity: dc.returnFgQuantity ? Number(dc.returnFgQuantity.toString()) : null,
     returnGatingQty: dc.returnGatingQty ? Number(dc.returnGatingQty.toString()) : null,

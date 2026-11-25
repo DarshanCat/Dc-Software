@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
@@ -18,7 +18,7 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const user = await getSessionUser();
 
-  const dcRaw = await prisma.deliveryChallan.findUnique({
+  let dcRaw = await prisma.deliveryChallan.findUnique({
     where: { id },
     include: {
       vendor: true,
@@ -27,6 +27,15 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
       statusHistory: { orderBy: { createdAt: "asc" } },
     },
   });
+
+  if (!dcRaw) {
+    const byToken = await prisma.deliveryChallan.findUnique({
+      where: { qrToken: id },
+    });
+    if (byToken) {
+      redirect(`/dcs/${byToken.id}`);
+    }
+  }
 
   if (!dcRaw || (user?.roleKeys?.includes("VENDOR") && (!user.vendorId || user.vendorId !== dcRaw.vendorId))) {
     return (
@@ -77,6 +86,13 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
     where: { entityType: "DeliveryChallan", entityId: dc.id },
     orderBy: { uploadedAt: "desc" },
   });
+
+  const invoiceDoc = documents.find(
+    (d) =>
+      d.fileName.toLowerCase().includes("invoice") ||
+      d.fileName.startsWith("Invoice_") ||
+      d.fileName.startsWith("Vendor_Invoice_")
+  );
 
   const auditUserIds = [
     ...new Set(
@@ -297,6 +313,8 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
           pricingBasis: dc.pricingBasis || "FG",
           securityDispatchQuantity: dc.outwardWeight ? Number(dc.outwardWeight) : null,
           invoiceNumber: dc.invoiceNumber,
+          invoiceDocId: invoiceDoc?.id || null,
+          invoiceDocName: invoiceDoc?.fileName || null,
           invoiceDate: dc.invoiceDate ? dc.invoiceDate.toISOString().split("T")[0] : null,
           invoiceAmount: dc.invoiceAmount != null ? Number(dc.invoiceAmount) : (dc.pricingSnapshot ? Number(dc.pricingSnapshot) : 0),
           paymentReferenceNumber: dc.paymentReferenceNumber || dc.paymentReference,
@@ -453,9 +471,26 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase font-semibold">Material Type</span>
-                <span className="font-mono font-bold text-slate-900 text-sm">
-                  {dc.materialType ? (dc.materialType === "CONTINUOUS_CASTING" ? "Continuous Casting" : dc.materialType === "PRODUCTION" ? "Production" : "Conversion") : "N/A"}
-                </span>
+                {(() => {
+                  const cat = dc.materialType || dc.materialCategory || "PRODUCTION";
+                  return (
+                    <span
+                      className={`inline-block mt-0.5 px-2 py-0.5 rounded text-[11px] font-bold ${
+                        cat === "CONTINUOUS_CASTING"
+                          ? "bg-amber-100 text-amber-800 border border-amber-200"
+                          : cat === "CONVERSION"
+                          ? "bg-purple-100 text-purple-800 border border-purple-200"
+                          : "bg-blue-100 text-blue-800 border border-blue-200"
+                      }`}
+                    >
+                      {cat === "CONTINUOUS_CASTING"
+                        ? "Continuous Casting"
+                        : cat === "CONVERSION"
+                        ? "Conversion Material"
+                        : "Production Material"}
+                    </span>
+                  );
+                })()}
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase font-semibold">Outward Qty RM</span>
@@ -514,7 +549,7 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
           3. Security Physical Gate Inward Receipt
         </h2>
         {dc.actualInwardQty ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
             <div>
               <span className="text-slate-500 block text-[10px] uppercase font-semibold">Actual Inward Qty</span>
               <span className="font-mono font-bold text-blue-900 text-base">{Number(dc.actualInwardQty)} NOS</span>
@@ -524,8 +559,28 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
               <span className="font-semibold text-slate-900">{dc.inwardDate ? dc.inwardDate.toLocaleDateString() : "—"}</span>
             </div>
             <div>
-              <span className="text-slate-500 block text-[10px] uppercase font-semibold">Inward Doc / Reference</span>
-              <span className="font-mono text-slate-800">{dc.inwardDocumentNo || dc.invoiceNumber || "N/A"}</span>
+              <span className="text-slate-500 block text-[10px] uppercase font-semibold">Inward Doc / Gate Pass</span>
+              <span className="font-mono text-slate-800">{dc.inwardDocumentNo || "N/A"}</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block text-[10px] uppercase font-semibold">Vendor Invoice</span>
+              {dc.invoiceNumber || invoiceDoc ? (
+                <div>
+                  <span className="font-mono font-bold text-slate-900 block">{dc.invoiceNumber || "Attached"}</span>
+                  {invoiceDoc && (
+                    <a
+                      href={`/api/documents/${invoiceDoc.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-900 hover:underline mt-0.5"
+                    >
+                      📄 View Invoice File
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <span className="text-slate-400 italic">None</span>
+              )}
             </div>
             <div>
               <span className="text-slate-500 block text-[10px] uppercase font-semibold">Remarks</span>

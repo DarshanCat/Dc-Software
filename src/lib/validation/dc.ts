@@ -138,6 +138,7 @@ export const outwardDcSchema = z.object({
   materialGrade: optionalText("Material Grade is invalid.", 60),
   processId: optionalText("Process ID is invalid.", 50),
   materialType: z.enum(["PRODUCTION", "CONVERSION", "CONTINUOUS_CASTING"], { invalid_type_error: "Material Type must be Production, Conversion, or Continuous Casting." }).nullable().optional(),
+  materialCategory: z.enum(["PRODUCTION", "CONVERSION", "CONTINUOUS_CASTING"]).default("PRODUCTION").optional(),
   pricingBasis: z.enum(["RW", "FG"]).nullable().optional(),
   ratePerQuantity: optionalFiniteNumber("Rate Per Quantity must be a valid number.").refine(
     (n) => n === undefined || n === null || n > 0,
@@ -255,6 +256,8 @@ export const createDcSchema = z.object({
   heatNumber: z.string().trim().max(60).optional(),
   materialGrade: z.string().trim().max(MAX_MATERIAL_GRADE_LENGTH, `Material Grade cannot exceed ${MAX_MATERIAL_GRADE_LENGTH} characters.`).optional(),
   materialType: z.enum(MATERIAL_TYPES, { invalid_type_error: "Material Type must be Production, Conversion, or Continuous Casting." }).optional(),
+  materialCategory: z.enum(["PRODUCTION", "CONVERSION", "CONTINUOUS_CASTING"]).default("PRODUCTION").optional(),
+  submitForApproval: z.boolean().default(false).optional(),
   vendorId: z.string().optional(),
   processId: z.string().optional(),
   purpose: z.enum([
@@ -306,7 +309,8 @@ export const createDcSchema = z.object({
     if (gradeError) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: gradeError, path: ["materialGrade"] });
     }
-    const materialTypeError = validateMaterialType(val.movementType, val.materialType);
+    const effMaterialType = val.materialType || val.materialCategory;
+    const materialTypeError = validateMaterialType(val.movementType, effMaterialType);
     if (materialTypeError) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: materialTypeError, path: ["materialType"] });
     }

@@ -512,6 +512,7 @@ model DeliveryChallan {
   @@index([materialType])
   @@index([expectedReturnDate])
   @@index([vendorId, status])
+  @@index([materialCategory])
 }
 
 model DeliveryChallanItem {

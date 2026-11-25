@@ -22,6 +22,8 @@ import {
   firstIssueMessage,
   createDcSchema,
 } from "@/lib/validation/dc";
+import { storage } from "@/services/storage";
+import { validateUpload } from "@/lib/validation/document";
 
 // Helper to safely verify permissions without throwing unhandled exceptions into Next.js action boundary
 async function checkPermission(
@@ -138,8 +140,8 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
         dimensionUom: "MM",
         heatNumber: data.heatNumber ? data.heatNumber.trim() : null,
         materialGrade: data.materialGrade ? data.materialGrade.trim() : null,
-        materialType: data.materialType || null,
-        materialCategory: data.materialType || "PRODUCTION",
+        materialType: (data.materialType || (data.materialCategory as any)) || null,
+        materialCategory: data.materialType || data.materialCategory || "PRODUCTION",
         pricingBasis: data.pricingBasis || null,
         ratePerQuantity: data.ratePerQuantity ? new Prisma.Decimal(data.ratePerQuantity) : null,
         expectedAmount: expectedAmount > 0 ? new Prisma.Decimal(expectedAmount) : null,
@@ -157,7 +159,7 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
         eSugamNumber: data.eSugamNumber || null,
         remarks: data.remarks || null,
         preparedByName: data.preparedByName.trim(),
-        status: "DRAFT",
+        status: data.submitForApproval && data.movementType === "MATERIAL" ? "PENDING_APPROVAL" : "DRAFT",
         createdBy: user!.id,
         qrToken,
       },
@@ -181,12 +183,15 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
       }
     }
 
+    const isSubmitted = data.submitForApproval && data.movementType === "MATERIAL";
     await tx.statusHistory.create({
       data: {
         dcId: dc.id,
-        toStatus: "DRAFT",
+        toStatus: isSubmitted ? "PENDING_APPROVAL" : "DRAFT",
         changedBy: user!.id,
-        reason: `DC Created (${data.movementType}${data.materialType ? `, ${data.materialType}` : ""})`,
+        reason: isSubmitted
+          ? `DC Created and submitted for Manager Approval (${data.movementType}${data.materialType ? `, ${data.materialType}` : ""})`
+          : `DC Created (${data.movementType}${data.materialType ? `, ${data.materialType}` : ""})`,
       },
     });
 
@@ -195,12 +200,29 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
 
   await writeAudit(prisma, {
     userId: user!.id,
-    action: "DC_CREATED",
+    action: data.submitForApproval && data.movementType === "MATERIAL" ? "DC_CREATED_AND_SUBMITTED" : "DC_CREATED",
     module: "DeliveryChallan",
     entityType: "DeliveryChallan",
     entityId: result.id,
-    reason: `DC ${result.dcNumber} created (${data.movementType})`,
+    reason: `DC ${result.dcNumber} created${data.submitForApproval && data.movementType === "MATERIAL" ? " & submitted for approval" : ` (${data.movementType})`}`,
   });
+
+  if (data.submitForApproval && data.movementType === "MATERIAL") {
+    await notifyUsersWithPermission(
+      prisma,
+      PERMISSIONS.DC_APPROVE,
+      {
+        type: "DC_STATUS",
+        title: `DC ${result.dcNumber} Pending Approval`,
+        body: `DC ${result.dcNumber} was created and submitted for approval by ${user!.email}.`,
+        entityType: "DeliveryChallan",
+        entityId: result.id,
+        targetUrl: `/dcs/${result.id}`,
+      },
+      user!.id,
+    );
+    revalidatePath("/dcs/manager-approval");
+  }
 
   revalidatePath("/dcs");
   return { ok: true, dcId: result.id, dcNumber: result.dcNumber };
@@ -651,6 +673,70 @@ export async function submitSecurityReturn(
 
   await revalidateSecurityPaths(dcId);
   return { ok: true };
+}
+
+export async function uploadInwardInvoice(
+  dcId: string,
+  formData: FormData
+): Promise<{ ok: boolean; documentId?: string; fileName?: string; error?: string }> {
+  const user = await getSessionUser();
+  if (!user) return { ok: false, error: "Not signed in." };
+
+  const roleKeys = user.roleKeys || [];
+  const isAllowed = roleKeys.some((r) =>
+    ["SECURITY", "STORES", "ACCOUNTS", "ADMIN", "MANAGEMENT"].includes(r)
+  );
+  if (!isAllowed) {
+    return { ok: false, error: "Permission denied to attach vendor invoice." };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "No valid file selected." };
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const validated = validateUpload(buffer, file.name);
+  if (!validated.ok) return { ok: false, error: validated.error };
+
+  const invoiceNumber = (formData.get("invoiceNumber") as string) || "";
+  const prefix = invoiceNumber ? `Invoice_${invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, "_")}_` : "Vendor_Invoice_";
+  const cleanName = prefix + validated.sanitizedName;
+
+  const storageKey = await storage.save(buffer, cleanName);
+
+  const doc = await prisma.document.create({
+    data: {
+      entityType: "DeliveryChallan",
+      entityId: dcId,
+      fileName: cleanName,
+      fileType: validated.type,
+      fileSize: buffer.length,
+      storageKey,
+      uploadedBy: user.id,
+    },
+  });
+
+  if (invoiceNumber) {
+    await prisma.deliveryChallan.update({
+      where: { id: dcId },
+      data: { invoiceNumber },
+    });
+  }
+
+  await writeAudit(prisma, {
+    userId: user.id,
+    action: "VENDOR_INVOICE_ATTACHED",
+    module: "Documents",
+    entityType: "DeliveryChallan",
+    entityId: dcId,
+    newValue: { documentId: doc.id, fileName: cleanName, fileSize: buffer.length, invoiceNumber },
+    reason: `Vendor invoice attached for DC (Invoice No: ${invoiceNumber || "N/A"})`,
+  });
+
+  await revalidateSecurityPaths(dcId);
+  revalidatePath("/accounts/dashboard");
+  return { ok: true, documentId: doc.id, fileName: cleanName };
 }
 
 // ================= 8. STORE VERIFICATION (SECURITY_RETURNED -> STORE_VERIFIED) =================

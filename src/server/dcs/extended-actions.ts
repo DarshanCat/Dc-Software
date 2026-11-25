@@ -62,6 +62,7 @@ export interface CreateOutwardDcInput {
   partDescription?: string;
   materialGrade?: string;
   materialType?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING";
+  materialCategory?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING";
   pricingBasis?: "RW" | "FG";
   ratePerQuantity?: number;
   outwardWeight?: number;
@@ -122,7 +123,7 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
     if (weightError) return { ok: false, error: weightError };
     const gradeError = validateMaterialGrade(movementType, input.materialGrade);
     if (gradeError) return { ok: false, error: gradeError };
-    const materialTypeError = validateMaterialType(movementType, input.materialType);
+    const materialTypeError = validateMaterialType(movementType, input.materialType || input.materialCategory);
     if (materialTypeError) return { ok: false, error: materialTypeError };
   }
 
@@ -184,8 +185,8 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
         returnFgQuantity: input.returningFgQuantity ? new Prisma.Decimal(input.returningFgQuantity) : null,
         returnGatingQty: input.returnGatingQty != null ? new Prisma.Decimal(input.returnGatingQty) : null,
         materialGrade: input.materialGrade ? input.materialGrade.trim() : null,
-        materialType: input.materialType || null,
-        materialCategory: input.materialType || "PRODUCTION",
+        materialType: (input.materialType || input.materialCategory) || null,
+        materialCategory: input.materialType || input.materialCategory || "PRODUCTION",
         length: input.length ? new Prisma.Decimal(input.length) : null,
         width: input.width ? new Prisma.Decimal(input.width) : null,
         height: input.height ? new Prisma.Decimal(input.height) : null,
@@ -292,7 +293,7 @@ export async function updateOutwardDc(input: UpdateOutwardDcInput) {
   if (weightError) return { ok: false, error: weightError };
   const gradeError = validateMaterialGrade(input.movementType || "MATERIAL", input.materialGrade);
   if (gradeError) return { ok: false, error: gradeError };
-  const materialTypeError = validateMaterialType(input.movementType || "MATERIAL", input.materialType);
+  const materialTypeError = validateMaterialType(input.movementType || "MATERIAL", input.materialType || input.materialCategory || existingDc.materialType || (existingDc as any).materialCategory);
   if (materialTypeError) return { ok: false, error: materialTypeError };
 
   let pricingQty = 0;
@@ -346,7 +347,8 @@ export async function updateOutwardDc(input: UpdateOutwardDcInput) {
         returnFgQuantity: input.returningFgQuantity ? new Prisma.Decimal(input.returningFgQuantity) : null,
         returnGatingQty: input.returnGatingQty != null ? new Prisma.Decimal(input.returnGatingQty) : null,
         materialGrade: input.materialGrade ? input.materialGrade.trim() : null,
-        materialType: input.materialType || null,
+        materialType: (input.materialType || input.materialCategory) || null,
+        materialCategory: input.materialType || input.materialCategory || existingDc.materialCategory || "PRODUCTION",
         vendorId: input.vendorId,
         department: input.department.trim(),
         purpose: input.purpose || "JOB_WORK",
@@ -814,8 +816,9 @@ export async function submitQualityInspection(input: SubmitQualityInspectionInpu
 
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: input.dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
-  if (dc.status !== "STORE_VERIFIED" && dc.status !== "QUALITY_PENDING") {
-    return { ok: false, error: `DC must be in STORE_VERIFIED status for Quality Inspection. Current: ${dc.status}` };
+  const allowedStatuses = ["STORE_VERIFIED", "QUALITY_PENDING", "SECURITY_RETURNED", "STORE_CONFIRMED"];
+  if (!allowedStatuses.includes(dc.status)) {
+    return { ok: false, error: `DC must be in STORE_VERIFIED or returned status for Quality Inspection. Current: ${dc.status}` };
   }
 
   const storeReceived = dc.storeReceivedQty !== null ? Number(dc.storeReceivedQty) : null;
@@ -830,7 +833,7 @@ export async function submitQualityInspection(input: SubmitQualityInspectionInpu
   if (Math.abs(sum - targetQty) > 0.001) {
     return {
       ok: false,
-      error: "Good + Rejection + Scrap must equal the Store Received Qty.",
+      error: `Good + Rejection + Scrap (${sum}) must equal the Store Received Qty (${targetQty}).`,
     };
   }
 
@@ -841,6 +844,10 @@ export async function submitQualityInspection(input: SubmitQualityInspectionInpu
       where: { id: input.dcId },
       data: {
         status: "QUALITY_COMPLETED",
+        ...(dc.storeReceivedQty === null ? {
+          storeReceivedQty: new Prisma.Decimal(targetQty),
+          storeReceivedDate: dc.storeReceivedDate || now,
+        } : {}),
         goodQty: new Prisma.Decimal(input.goodQty),
         rejectionQty: new Prisma.Decimal(input.rejectionQty),
         scrapQty: new Prisma.Decimal(input.scrapQty),
