@@ -61,8 +61,8 @@ export interface CreateOutwardDcInput {
   partNumber?: string;
   partDescription?: string;
   materialGrade?: string;
-  materialType?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING";
-  materialCategory?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING";
+  materialType?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "REWORK";
+  materialCategory?: "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "REWORK";
   pricingBasis?: "RW" | "FG";
   ratePerQuantity?: number;
   outwardWeight?: number;

@@ -106,8 +106,8 @@ export function EditDcForm({ dc, vendors, items = [], departments = [], processe
   const [partDescription, setPartDescription] = useState(dc.partDescriptionSnapshot || "");
   const [materialGrade, setMaterialGrade] = useState(dc.materialGrade || "");
   const initialCat = dc.materialType || dc.materialCategory || "";
-  const [materialType, setMaterialType] = useState<"PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "">(
-    initialCat === "PRODUCTION" || initialCat === "CONVERSION" || initialCat === "CONTINUOUS_CASTING" ? initialCat : ""
+  const [materialType, setMaterialType] = useState<"PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "REWORK" | "">(
+    initialCat === "PRODUCTION" || initialCat === "CONVERSION" || initialCat === "CONTINUOUS_CASTING" || initialCat === "REWORK" ? initialCat : ""
   );
 
   const [outwardQtyRw, setOutwardQtyRw] = useState(dc.outwardQtyRw ? String(dc.outwardQtyRw) : "");
@@ -453,7 +453,7 @@ export function EditDcForm({ dc, vendors, items = [], departments = [], processe
               <select
                 data-tally-id="materialType"
                 value={materialType}
-                onChange={(e) => setMaterialType(e.target.value as "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "")}
+                onChange={(e) => setMaterialType(e.target.value as "PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "REWORK" | "")}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
                 required
               >
@@ -461,6 +461,7 @@ export function EditDcForm({ dc, vendors, items = [], departments = [], processe
                 <option value="PRODUCTION">Production</option>
                 <option value="CONVERSION">Conversion</option>
                 <option value="CONTINUOUS_CASTING">Continuous Casting</option>
+                <option value="REWORK">Rework</option>
               </select>
             </div>
 

@@ -293,6 +293,7 @@ enum DcMaterialType {
   PRODUCTION
   CONVERSION
   CONTINUOUS_CASTING
+  REWORK
 }
 
 enum DcStatus {

@@ -480,6 +480,8 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
                           ? "bg-amber-100 text-amber-800 border border-amber-200"
                           : cat === "CONVERSION"
                           ? "bg-purple-100 text-purple-800 border border-purple-200"
+                          : cat === "REWORK"
+                          ? "bg-rose-100 text-rose-800 border border-rose-200"
                           : "bg-blue-100 text-blue-800 border border-blue-200"
                       }`}
                     >
@@ -487,6 +489,8 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
                         ? "Continuous Casting"
                         : cat === "CONVERSION"
                         ? "Conversion Material"
+                        : cat === "REWORK"
+                        ? "Rework"
                         : "Production Material"}
                     </span>
                   );

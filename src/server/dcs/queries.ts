@@ -158,7 +158,7 @@ export async function getAllDcsForStores(
     where.dcDate = dateRange.where;
   }
 
-  if (filters.materialType === "PRODUCTION" || filters.materialType === "CONVERSION") {
+  if (filters.materialType === "PRODUCTION" || filters.materialType === "CONVERSION" || filters.materialType === "CONTINUOUS_CASTING" || filters.materialType === "REWORK") {
     where.materialType = filters.materialType as DcMaterialType;
   }
 

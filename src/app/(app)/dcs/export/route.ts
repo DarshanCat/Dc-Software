@@ -96,13 +96,16 @@ export async function GET(req: NextRequest) {
   }
 
   // Material Type / Category Filter
-  if (materialTypeParam === "PRODUCTION" || materialTypeParam === "CONVERSION") {
+  if (
+    materialTypeParam === "PRODUCTION" ||
+    materialTypeParam === "CONVERSION" ||
+    materialTypeParam === "CONTINUOUS_CASTING" ||
+    materialTypeParam === "REWORK"
+  ) {
     where.OR = [
       { materialType: materialTypeParam },
       { materialCategory: materialTypeParam },
     ];
-  } else if (materialTypeParam === "CONTINUOUS_CASTING") {
-    where.materialCategory = materialTypeParam;
   }
 
   // Job Work Standard (Process) Filter

@@ -192,8 +192,24 @@ async function buildPdfData(dc: DcRowLike & { pricingBasis?: string | null; rate
         : null,
     heatNumber: dc.heatNumber || "—",
     materialGrade: dc.materialGrade || "—",
-    materialType: dc.materialType === "CONTINUOUS_CASTING" ? "Continuous Casting" : dc.materialType === "PRODUCTION" ? "Production" : dc.materialType === "CONVERSION" ? "Conversion" : "—",
-    materialCategory: (dc.materialType || dc.materialCategory) === "CONTINUOUS_CASTING" ? "Continuous Casting" : (dc.materialType || dc.materialCategory) === "CONVERSION" ? "Conversion Material" : "Production Material",
+    materialType:
+      dc.materialType === "CONTINUOUS_CASTING"
+        ? "Continuous Casting"
+        : dc.materialType === "PRODUCTION"
+        ? "Production"
+        : dc.materialType === "CONVERSION"
+        ? "Conversion"
+        : dc.materialType === "REWORK"
+        ? "Rework"
+        : "—",
+    materialCategory:
+      (dc.materialType || dc.materialCategory) === "CONTINUOUS_CASTING"
+        ? "Continuous Casting"
+        : (dc.materialType || dc.materialCategory) === "REWORK"
+        ? "Rework Material"
+        : (dc.materialType || dc.materialCategory) === "CONVERSION"
+        ? "Conversion Material"
+        : "Production Material",
     pricingBasis: dc.pricingBasis ? (dc.pricingBasis === "RM" ? "Price Based On: RM Quantity" : "Price Based On: FG Quantity") : "—",
     ratePerQuantity: dc.ratePerQuantity != null ? Number(dc.ratePerQuantity).toFixed(2) : "—",
     expectedAmount: dc.expectedAmount != null ? Number(dc.expectedAmount).toFixed(2) : "—",

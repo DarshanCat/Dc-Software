@@ -88,7 +88,7 @@ describe("validateMaterialType (shared business rule)", () => {
   });
 
   it("rejects an invalid Material Type value", () => {
-    expect(validateMaterialType("MATERIAL", "SCRAP")).toMatch(/production.*conversion.*continuous/i);
+    expect(validateMaterialType("MATERIAL", "SCRAP")).toMatch(/production.*conversion.*continuous.*rework/i);
   });
 
   it("does not require Material Type for TOOL or COMPANY_PROPERTY DCs", () => {
@@ -105,6 +105,11 @@ describe("createDcSchema - Material Type required at DC creation (Stores/Managem
 
   it("accepts a Material DC with Material Type CONVERSION", () => {
     const parsed = createDcSchema.safeParse({ ...baseMaterialPayload, materialType: "CONVERSION" });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts a Material DC with Material Type REWORK", () => {
+    const parsed = createDcSchema.safeParse({ ...baseMaterialPayload, materialType: "REWORK" });
     expect(parsed.success).toBe(true);
   });
 
@@ -157,15 +162,20 @@ describe("outwardDcSchema - Material Type on the Outgoing DC creation flow", () 
     expect(parsed.success).toBe(true);
   });
 
+  it("accepts REWORK", () => {
+    const parsed = outwardDcSchema.safeParse({ vendorId: "v1", materialType: "REWORK" });
+    expect(parsed.success).toBe(true);
+  });
+
   it("rejects an invalid Material Type value", () => {
     const parsed = outwardDcSchema.safeParse({ vendorId: "v1", materialType: "SCRAP" as any });
     expect(parsed.success).toBe(false);
   });
 });
 
-describe("MATERIAL_TYPES is exactly PRODUCTION/CONVERSION - no reuse of DcMovementType", () => {
-  it("has exactly three values", () => {
-    expect(MATERIAL_TYPES).toEqual(["PRODUCTION", "CONVERSION", "CONTINUOUS_CASTING"]);
+describe("MATERIAL_TYPES is exactly PRODUCTION/CONVERSION/CONTINUOUS_CASTING/REWORK - no reuse of DcMovementType", () => {
+  it("has exactly four values", () => {
+    expect(MATERIAL_TYPES).toEqual(["PRODUCTION", "CONVERSION", "CONTINUOUS_CASTING", "REWORK"]);
   });
 
   it("is disjoint from the existing DcMovementType values", () => {
@@ -201,6 +211,14 @@ describe("Material Type persistence through createDc", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(dcStore.get(res.dcId).materialType).toBe("CONVERSION");
+  });
+
+  it("persists REWORK to DeliveryChallan.materialType on create", async () => {
+    const { createDc } = await import("../src/server/dcs/actions");
+    const res = await createDc({ ...baseMaterialPayload, materialType: "REWORK" } as any);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(dcStore.get(res.dcId).materialType).toBe("REWORK");
   });
 
   it("rejects creation server-side when Material Type is missing, even if the browser's required attribute is bypassed", async () => {

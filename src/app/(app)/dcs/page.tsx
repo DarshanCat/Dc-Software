@@ -143,8 +143,11 @@ export default async function DcsPage({
       { materialType: rawMaterialType },
       { materialCategory: rawMaterialType },
     ];
-  } else if (rawMaterialType === "CONTINUOUS_CASTING") {
-    where.materialCategory = rawMaterialType;
+  } else if (rawMaterialType === "CONTINUOUS_CASTING" || rawMaterialType === "REWORK") {
+    where.OR = [
+      { materialType: rawMaterialType },
+      { materialCategory: rawMaterialType },
+    ];
   }
 
   // Job Work Standard (Process) Filter
@@ -222,7 +225,8 @@ export default async function DcsPage({
   const inwardCount = dcs.filter((d) => INWARD_STATUSES.includes(d.status)).length;
   const productionCount = dcs.filter((d) => d.materialType === "PRODUCTION" || (!d.materialType && (!d.materialCategory || d.materialCategory === "PRODUCTION"))).length;
   const conversionCount = dcs.filter((d) => d.materialType === "CONVERSION" || d.materialCategory === "CONVERSION").length;
-  const continuousCastingCount = dcs.filter((d) => d.materialCategory === "CONTINUOUS_CASTING").length;
+  const continuousCastingCount = dcs.filter((d) => d.materialType === "CONTINUOUS_CASTING" || d.materialCategory === "CONTINUOUS_CASTING").length;
+  const reworkCount = dcs.filter((d) => d.materialType === "REWORK" || d.materialCategory === "REWORK").length;
 
   // Construct Export query string
   const exportParams = new URLSearchParams();
@@ -321,6 +325,15 @@ export default async function DcsPage({
           <p className="text-2xl font-bold text-amber-900 mt-1">{continuousCastingCount}</p>
           <span className="text-[10px] text-amber-600 font-medium">Continuous Casting</span>
         </div>
+
+        <div className="rounded-lg border border-rose-100 bg-rose-50/50 p-3.5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">Rework</p>
+            <span className="h-2 w-2 rounded-full bg-rose-500" />
+          </div>
+          <p className="text-2xl font-bold text-rose-900 mt-1">{reworkCount}</p>
+          <span className="text-[10px] text-rose-600 font-medium">Rework Material</span>
+        </div>
       </div>
 
       {/* Filter and Search Panel */}
@@ -394,6 +407,7 @@ export default async function DcsPage({
               <option value="PRODUCTION">Production Material</option>
               <option value="CONVERSION">Conversion Material</option>
               <option value="CONTINUOUS_CASTING">Continuous Casting</option>
+              <option value="REWORK">Rework</option>
             </select>
           </div>
 
@@ -533,10 +547,14 @@ export default async function DcsPage({
                     ? "Production"
                     : dc.materialType === "CONVERSION"
                     ? "Conversion"
-                    : dc.materialCategory === "CONTINUOUS_CASTING"
+                    : (dc.materialType === "CONTINUOUS_CASTING" || dc.materialCategory === "CONTINUOUS_CASTING")
                     ? "Continuous Casting"
+                    : (dc.materialType === "REWORK" || dc.materialCategory === "REWORK")
+                    ? "Rework"
                     : dc.materialCategory === "CONVERSION"
                     ? "Conversion"
+                    : dc.materialCategory === "PRODUCTION"
+                    ? "Production"
                     : "—";
 
                 return (
