@@ -23,6 +23,8 @@ import {
   createDcSchema,
 } from "@/lib/validation/dc";
 import { storage } from "@/services/storage";
+import { emitOmsEvent } from "@/services/oms-sync.service";
+import { waitingForScmApproval } from "./quality-core";
 import { validateUpload } from "@/lib/validation/document";
 
 // Helper to safely verify permissions without throwing unhandled exceptions into Next.js action boundary
@@ -84,6 +86,18 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
     return { ok: false, error: "Please fix the highlighted fields.", fieldErrors };
   }
   const data = parsed.data;
+
+  // Created from an OMS vendor request: it must still be pending. A normal DC skips all of this.
+  let omsRequest: { id: string; omsIntentId: string } | null = null;
+  if (data.omsIntentId) {
+    const found = await prisma.omsWoIntent.findUnique({
+      where: { omsIntentId: data.omsIntentId },
+      select: { id: true, omsIntentId: true, status: true },
+    });
+    if (!found) return { ok: false, error: "The OMS vendor request was not found." };
+    if (found.status !== "PENDING") return { ok: false, error: `This OMS vendor request is already ${found.status.toLowerCase()}.` };
+    omsRequest = { id: found.id, omsIntentId: found.omsIntentId };
+  }
 
   let vendor: any = null;
   if (data.vendorId) {
@@ -148,8 +162,13 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
         status: data.submitForApproval && data.movementType === "MATERIAL" ? "PENDING_APPROVAL" : "DRAFT",
         createdBy: user!.id,
         qrToken,
+        ...(omsRequest ? { omsIntentId: omsRequest.omsIntentId } : {}),
       },
     });
+
+    if (omsRequest) {
+      await tx.omsWoIntent.update({ where: { id: omsRequest.id }, data: { status: "FULFILLED", dcId: dc.id } });
+    }
 
     if (data.items && data.items.length > 0) {
       for (const item of data.items) {
@@ -207,6 +226,8 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
     );
     revalidatePath("/dcs/manager-approval");
   }
+
+  if (omsRequest) await emitOmsEvent("wo-intent-fulfilled", result.id);
 
   revalidatePath("/dcs");
   return { ok: true, dcId: result.id, dcNumber: result.dcNumber };
@@ -521,6 +542,8 @@ export async function submitSecurityDispatch(
     reason: `Dispatched quantity ${input.dispatchQuantity}`,
   });
 
+  if (dc.omsIntentId) await emitOmsEvent("vendor-trips", dcId);
+
   await revalidateSecurityPaths(dcId);
   return { ok: true };
 }
@@ -654,6 +677,8 @@ export async function submitSecurityReturn(
     entityId: dcId,
     reason: `Security Inward recorded (Actual Inward Qty: ${input.actualInwardQty})`,
   });
+
+  if (dc.omsIntentId) await emitOmsEvent("security-return", dcId);
 
   await revalidateSecurityPaths(dcId);
   return { ok: true };
@@ -806,6 +831,8 @@ export async function submitStoreVerification(
     reason: `Store confirmed quantity ${input.storeReceivedQty}`,
   });
 
+  if (dc.omsIntentId) await emitOmsEvent("returns", dcId);
+
   revalidatePath(`/dcs/${dcId}`);
   revalidatePath("/dcs");
   return { ok: true };
@@ -919,6 +946,11 @@ export async function submitPaymentApproval(
 
   if (dc.status !== "QUALITY_COMPLETED" && dc.status !== "FINAL_APPROVED" && !(dc.isCommercialService && dc.status === "CUSTODIAN_VERIFIED")) {
     return { ok: false, error: `DC must be in QUALITY_COMPLETED status for Payment Approval. Current: ${dc.status}` };
+  }
+
+  // OMS-linked DC whose Quality came from the OMS MRB: approving waits for SCM's approval in OMS.
+  if (waitingForScmApproval(dc)) {
+    return { ok: false, error: "Waiting for SCM approval in OMS before this DC can be approved." };
   }
 
   const rate = Number(dc.ratePerQuantity ?? 0);

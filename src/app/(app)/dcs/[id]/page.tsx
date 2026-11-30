@@ -9,6 +9,8 @@ import { filterDcDataForRole } from "@/server/dcs/sanitizer";
 import { formatQuantity } from "@/lib/quantity-format";
 import { DcActions } from "./dc-actions";
 import { DocumentsPanel } from "@/components/documents-panel";
+import { OmsSyncPanel } from "./oms-sync-panel";
+import { qualityComesFromOms } from "@/server/dcs/quality-core";
 
 import { canCloseDc } from "@/server/dcs/actions";
 
@@ -230,6 +232,15 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
             <span className="rounded-full bg-blue-100 px-3 py-0.5 text-xs font-semibold text-blue-800">
               {dc.status.replace(/_/g, " ")}
             </span>
+            {dcRaw.omsIntentId && dcRaw.securityEnteredAt && (
+              <span
+                data-testid="oms-inside-badge"
+                title="Security recorded this material inside the gate (reported to OMS as Inside)"
+                className="rounded-full bg-violet-100 px-3 py-0.5 text-xs font-semibold text-violet-800"
+              >
+                INSIDE · {dcRaw.securityEnteredAt.toLocaleString("en-IN")}
+              </span>
+            )}
           </div>
           {isNormalOtherDc ? (
             <p className="mt-1.5 text-xs text-slate-600 font-sans flex flex-wrap items-center gap-2">
@@ -298,6 +309,7 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
           canEditDimensions,
         }}
         closeEligibility={closeEligibility}
+        hideManualQuality={qualityComesFromOms(dcRaw)}
         dcData={{
           dcNumber: dc.dcNumber,
           movementType: dc.movementType,
@@ -622,6 +634,26 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
             ) : (
               <p className="text-xs text-slate-500 italic">Quality inspection pending.</p>
             )}
+            {dcRaw.omsIntentId && (
+              <div data-testid="oms-quality-note" className="rounded-md border border-indigo-200 bg-indigo-50 p-2.5 text-[11px] text-indigo-900 space-y-1">
+                {dcRaw.omsMrbApplicable === true ? (
+                  <p className="font-semibold">From OMS MRB (auto): numbers are read only.</p>
+                ) : dcRaw.omsMrbApplicable === false ? (
+                  <p className="font-semibold">No OMS MRB for these pieces: Quality is entered manually.</p>
+                ) : dcRaw.storeVerifiedAt ? (
+                  <p className="font-semibold">Waiting for OMS MRB</p>
+                ) : (
+                  <p>Quality comes from the OMS MRB once Store has verified the pieces.</p>
+                )}
+                {dcRaw.omsScmApprovedAt ? (
+                  <p className="font-semibold text-emerald-800">
+                    Approved by SCM in OMS: {dcRaw.omsScmApprovedBy || "SCM"} · {dcRaw.omsScmApprovedAt.toLocaleString("en-IN")}
+                  </p>
+                ) : dcRaw.omsMrbApplicable === true ? (
+                  <p className="font-semibold text-amber-800">Waiting for SCM approval (OMS)</p>
+                ) : null}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -675,6 +707,11 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
         canDelete={canDeleteDocs}
         revalidateTo={"/dcs/" + dc.id}
       />
+
+      {/* OMS SYNC: only for a DC created from an OMS vendor request */}
+      {dcRaw.omsIntentId && !user?.roleKeys?.includes("VENDOR") && (
+        <OmsSyncPanel dcId={dcRaw.id} omsIntentId={dcRaw.omsIntentId} isAdmin={!!user?.roleKeys?.includes("ADMIN")} />
+      )}
 
       {/* AUDIT TRAIL */}
       {canViewHistory && (

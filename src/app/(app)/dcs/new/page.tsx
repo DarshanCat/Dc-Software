@@ -6,8 +6,9 @@ import { CreateDcForm } from "./create-dc-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewDcPage() {
+export default async function NewDcPage({ searchParams }: { searchParams?: Promise<{ oms?: string }> }) {
   const user = await requireUser();
+  const { oms } = (await searchParams) ?? {};
   const canCreate = await hasPermission(user.id, PERMISSIONS.DC_CREATE);
   if (!canCreate) {
     return (
@@ -17,7 +18,7 @@ export default async function NewDcPage() {
     );
   }
 
-  const [vendors, items, departments, assets, tools] = await Promise.all([
+  const [vendors, items, departments, assets, tools, processes] = await Promise.all([
     prisma.vendor.findMany({
       where: { active: true },
       select: {
@@ -89,7 +90,35 @@ export default async function NewDcPage() {
       },
       orderBy: { toolCode: "asc" },
     }),
+    prisma.process.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
+
+  // Opened from an OMS vendor request: pre-fill the form from it (nothing is saved until Stores submits).
+  let omsPrefill: React.ComponentProps<typeof CreateDcForm>["omsPrefill"];
+  if (oms) {
+    const request = await prisma.omsWoIntent.findUnique({ where: { id: oms } });
+    if (request && request.status === "PENDING") {
+      const wanted = (request.vendorName || "").trim().toLowerCase();
+      const vendor = wanted ? vendors.find((v) => v.vendorName.trim().toLowerCase() === wanted) : undefined;
+      const wantedProcess = (request.processName || "").trim().toLowerCase();
+      const process = wantedProcess ? processes.find((p) => p.name.trim().toLowerCase() === wantedProcess) : undefined;
+      omsPrefill = {
+        omsIntentId: request.omsIntentId,
+        processId: process?.id || "",
+        woNumber: request.woNumber,
+        partNumber: request.partNumber || "",
+        partDescription: request.partDescription || "",
+        materialGrade: request.materialGrade || "",
+        heatNumber: request.heatNumbers[0] || "",
+        qty: request.qty,
+        vendorId: vendor?.id || "",
+        vendorName: request.vendorName || "",
+        processName: request.processName || "",
+        stage: request.stage || "",
+        targetReturnStage: request.targetReturnStage || "",
+      };
+    }
+  }
 
   const formattedItems = items.map((i) => ({
     id: i.id,
@@ -146,6 +175,8 @@ export default async function NewDcPage() {
         departments={formattedDepts}
         assets={formattedAssets}
         tools={formattedTools}
+        omsPrefill={omsPrefill}
+        processes={processes}
       />
     </div>
   );

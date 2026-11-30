@@ -28,6 +28,7 @@ export function DcActions({
   userRole,
   permissions,
   closeEligibility,
+  hideManualQuality = false,
   dcData,
 }: {
   dcId: string;
@@ -50,6 +51,8 @@ export function DcActions({
     eligible: boolean;
     missingFields: string[];
   };
+  /** True for a DC whose Quality comes from the OMS MRB: the manual Quality entry button is not shown. */
+  hideManualQuality?: boolean;
   dcData: {
     dcNumber?: string;
     movementType?: string;
@@ -277,7 +280,7 @@ export function DcActions({
         )}
 
         {/* 7. STORE_VERIFIED -> QUALITY_COMPLETED (Quality Inspection Required) */}
-        {status === "STORE_VERIFIED" && dcData.movementType === "MATERIAL" && (
+        {status === "STORE_VERIFIED" && dcData.movementType === "MATERIAL" && !hideManualQuality && (
           <Button disabled={busy} onClick={() => router.push("/dcs/quality")} className="bg-teal-700 hover:bg-teal-800 text-white font-semibold">
             Quality Inspection Entry
           </Button>

@@ -28,6 +28,7 @@ export const ADMIN_NAVIGATION: NavSection[] = [
     items: [
       { label: "DC Dashboard", href: "/dcs/dashboard", permission: P.DC_VIEW },
       { label: "Outgoing DC", href: "/dcs/outward", permission: P.DC_CREATE },
+      { label: "OMS Vendor Requests", href: "/dcs/oms-requests", permission: P.DC_CREATE },
       { label: "Inward DC", href: "/dcs/inward", permission: P.SECURITY_RETURN },
       { label: "Store Receipt", href: "/dcs/store-receipt", permission: P.STORE_VERIFY },
       { label: "Quality Inspection", href: "/dcs/quality", permission: P.RECEIPT_EDIT },
@@ -157,6 +158,7 @@ export const STORES_NAVIGATION: NavSection[] = [
     items: [
       { label: "Store Dashboard", href: "/stores/dashboard" },
       { label: "Create DC", href: "/dcs/new" },
+      { label: "OMS Vendor Requests", href: "/dcs/oms-requests" },
       { label: "Store Receipt", href: "/dcs/store-receipt" },
       { label: "Draft DCs", href: "/dcs?status=DRAFT" },
       { label: "Pending Approval", href: "/dcs?status=PENDING_APPROVAL" },
