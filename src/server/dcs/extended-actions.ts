@@ -14,6 +14,11 @@ import { stageResultBalance } from "@/analytics/math-engine";
 import { notifyUsersWithPermission } from "@/server/notifications/service";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
 import { closeDc, revalidateSecurityPaths } from "./actions";
+import { emitOmsEvent } from "@/services/oms-sync.service";
+import {
+  qualityComesFromOms, qualityHistoryReason, qualityUpdateData, validateQualityAgainstDc, validateQualityNotNegative,
+  waitingForScmApproval,
+} from "./quality-core";
 import {
   outwardDcSchema,
   inwardReceiptSchema,
@@ -658,6 +663,8 @@ export async function recordInwardReceipt(input: RecordInwardReceiptInput) {
     }
   );
 
+  if (dc.omsIntentId) await emitOmsEvent("security-return", input.dcId);
+
   await revalidateSecurityPaths(input.dcId);
   return { ok: true };
 }
@@ -745,6 +752,8 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
     }
   );
 
+  if (dc.omsIntentId) await emitOmsEvent("returns", input.dcId);
+
   revalidatePath(`/dcs/${input.dcId}`);
   revalidatePath("/dcs");
   return { ok: true };
@@ -779,54 +788,32 @@ export async function submitQualityInspection(input: SubmitQualityInspectionInpu
   const qualityError = firstIssueMessage(qualityInspectionSchema, input);
   if (qualityError) return { ok: false, error: qualityError };
 
-  if (input.goodQty < 0 || input.rejectionQty < 0 || input.scrapQty < 0) {
-    return { ok: false, error: "Quality quantities (Good, Rejection, Scrap) cannot be negative." };
-  }
+  const negativeError = validateQualityNotNegative(input);
+  if (negativeError) return { ok: false, error: negativeError };
 
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: input.dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
-  const allowedStatuses = ["STORE_VERIFIED", "QUALITY_PENDING", "SECURITY_RETURNED", "STORE_CONFIRMED"];
-  if (!allowedStatuses.includes(dc.status)) {
-    return { ok: false, error: `DC must be in STORE_VERIFIED or returned status for Quality Inspection. Current: ${dc.status}` };
-  }
 
-  const storeReceived = dc.storeReceivedQty !== null ? Number(dc.storeReceivedQty) : null;
-  const actualInward = dc.actualInwardQty !== null ? Number(dc.actualInwardQty) : (dc.securityFgQuantity !== null ? Number(dc.securityFgQuantity) : 0);
-  const targetQty = storeReceived !== null ? storeReceived : actualInward;
-
-  // Mandatory Quantity Reconciliation Validation: Good + Rejection + Scrap == Store Received Qty
-  const sum = input.goodQty + input.rejectionQty + input.scrapQty;
-  if (sum !== targetQty) {
+  // A DC created from an OMS request takes its Quality numbers from the OMS MRB (unless OMS said no MRB applies).
+  if (qualityComesFromOms(dc)) {
     return {
       ok: false,
-      error: `Good + Rejection + Scrap (${sum}) must equal the Store Received Qty (${targetQty}).`,
+      error: dc.omsMrbApplicable === true
+        ? "Quality for this DC was filled in automatically from the OMS MRB."
+        : "Waiting for the OMS MRB result: Quality for this DC is filled in from OMS.",
     };
   }
+
+  // Status + Mandatory Quantity Reconciliation Validation: Good + Rejection + Scrap == Store Received Qty
+  const dcError = validateQualityAgainstDc(dc, input);
+  if (dcError) return { ok: false, error: dcError };
 
   const now = new Date();
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
       where: { id: input.dcId },
-      data: {
-        status: "QUALITY_COMPLETED",
-        ...(dc.storeReceivedQty === null ? {
-          storeReceivedQty: new Prisma.Decimal(targetQty),
-          storeReceivedDate: dc.storeReceivedDate || now,
-        } : {}),
-        goodQty: new Prisma.Decimal(input.goodQty),
-        rejectionQty: new Prisma.Decimal(input.rejectionQty),
-        scrapQty: new Prisma.Decimal(input.scrapQty),
-        qualityDecision: input.qualityDecision,
-        inspectionDate: now,
-        inspectedBy: user!.id,
-        inspectionRemarks: input.inspectionRemarks || null,
-
-        // Sync legacy quality fields
-        finalApprovedFgQuantity: new Prisma.Decimal(input.goodQty),
-        finalApprovedRejectionQuantity: new Prisma.Decimal(input.rejectionQty),
-        finalApprovedScrapQuantity: new Prisma.Decimal(input.scrapQty),
-      },
+      data: qualityUpdateData(dc, input, { inspectedBy: user!.id, now }),
     }),
     prisma.statusHistory.create({
       data: {
@@ -834,7 +821,7 @@ export async function submitQualityInspection(input: SubmitQualityInspectionInpu
         fromStatus: dc.status,
         toStatus: "QUALITY_COMPLETED",
         changedBy: user!.id,
-        reason: `Quality Inspection Completed (Good: ${input.goodQty}, Reject: ${input.rejectionQty}, Scrap: ${input.scrapQty}). Decision: ${input.qualityDecision}`,
+        reason: qualityHistoryReason(input),
       },
     }),
   ]);
@@ -963,6 +950,11 @@ export async function reviewManagerApproval(input: ReviewManagerApprovalInput) {
 
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: input.dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
+
+  // OMS-linked DC whose Quality came from the OMS MRB: approving waits for SCM's approval in OMS.
+  if (action.data === "APPROVE" && waitingForScmApproval(dc)) {
+    return { ok: false, error: "Waiting for SCM approval in OMS before this DC can be approved." };
+  }
 
   const statusByAction: Record<z.infer<typeof reviewActionSchema>, DcStatus> = {
     APPROVE: "APPROVED_FOR_PAYMENT",

@@ -465,9 +465,17 @@ model DeliveryChallan {
   exceptions         Exception[]
   amendments         DcAmendment[]
   statusHistory      StatusHistory[]
+  // OMS vendor-dispatch sync: set only on a DC created from an OMS request (docs: dc-oms-integration-contract).
+  omsIntentId        String?
+  // v2: the OMS MRB fills Quality automatically; SCM approves in OMS before the DC moves on.
+  omsMrbApplicable   Boolean?
+  omsMrbAppliedAt    DateTime?
+  omsScmApprovedAt   DateTime?
+  omsScmApprovedBy   String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
+  @@index([omsIntentId])
   @@index([dcNumber])
   @@index([dcDate])
   @@index([woNumber])
@@ -1033,4 +1041,64 @@ model MaterialClassificationItem {
   scrapType        ScrapType? @relation(fields: [scrapTypeId], references: [id])
 
   @@index([classificationId])
+}
+
+/// A vendor-dispatch request planned by SCM in OMS. Stores turns it into a DC.
+model OmsWoIntent {
+  id                 String   @id @default(uuid())
+  omsIntentId        String   @unique
+  woNumber           String
+  partNumber         String?
+  partDescription    String?
+  materialGrade      String?
+  heatNumbers        String[]
+  customerName       String?
+  stage              String?
+  sourceState        String?
+  qty                Int
+  vendorName         String?
+  processName        String?
+  targetReturnStage  String?
+  expectedReturnDate DateTime?
+  remarks            String?
+  plannedBy          String?
+  plannedAt          DateTime?
+  status             String   @default("PENDING") // PENDING | FULFILLED | CANCELLED
+  dcId               String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([status])
+  @@index([woNumber])
+}
+
+/// Outbox of calls to OMS: written when a DC status changes, then sent; a failed send never blocks the DC action.
+model OmsIntegrationEvent {
+  id            String    @id @default(uuid())
+  eventType     String    // wo-intent-fulfilled | vendor-trips | security-return | returns
+  dcId          String?
+  omsIntentId   String
+  payload       Json
+  status        String    @default("PENDING") // PENDING | SENT | FAILED
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+
+  @@index([omsIntentId, createdAt])
+  @@index([dcId])
+  @@index([status])
+}
+
+/// Ledger of messages received FROM OMS (mrb-result, scm-approval): replaying an event_id is a no-op.
+model OmsInboundEvent {
+  id          String   @id @default(uuid())
+  eventId     String   @unique
+  eventType   String   // mrb-result | scm-approval
+  omsIntentId String
+  dcNumber    String?
+  createdAt   DateTime @default(now())
+
+  @@index([omsIntentId])
 }

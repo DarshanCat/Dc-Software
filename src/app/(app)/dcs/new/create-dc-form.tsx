@@ -60,12 +60,32 @@ interface ToolOption {
   }>;
 }
 
+/** Starting values taken from an OMS vendor request (see /dcs/oms-requests). */
+interface OmsPrefill {
+  omsIntentId: string;
+  woNumber: string;
+  partNumber: string;
+  partDescription: string;
+  materialGrade: string;
+  heatNumber: string;
+  qty: number;
+  vendorId: string;
+  vendorName: string;
+  processName: string;
+  stage: string;
+  targetReturnStage: string;
+  processId: string;
+}
+
 interface Props {
   vendors: VendorOption[];
   items?: ItemOption[];
   departments?: DepartmentOption[];
   assets?: AssetOption[];
   tools?: ToolOption[];
+  omsPrefill?: OmsPrefill;
+  /** Active processes Stores can choose from (shown only for a DC created from an OMS request). */
+  processes?: { id: string; name: string }[];
 }
 
 interface LineItemState {
@@ -78,7 +98,7 @@ interface LineItemState {
   assetMasterId?: string;
 }
 
-export function CreateDcForm({ vendors, items = [], departments = [], assets = [], tools = [] }: Props) {
+export function CreateDcForm({ vendors, items = [], departments = [], assets = [], tools = [], omsPrefill, processes = [] }: Props) {
   const router = useRouter();
   const { containerRef, handleKeyDown } = useTallyNavigation({
     onValidationError: (_el, msg) => setError(msg),
@@ -96,21 +116,22 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
   >("JOB_WORK");
 
   // Document Info
-  const [selectedVendorId, setSelectedVendorId] = useState("");
+  const [selectedVendorId, setSelectedVendorId] = useState(omsPrefill?.vendorId ?? "");
+  const [selectedProcessId, setSelectedProcessId] = useState(omsPrefill?.processId ?? "");
   const [documentDate, setDocumentDate] = useState<string>(new Date().toISOString().split("T")[0]);
   const [department, setDepartment] = useState("PRODUCTION");
   const [preparedByName, setPreparedByName] = useState("");
 
   // Material fields
-  const [woNumber, setWoNumber] = useState("");
-  const [selectedPartId, setSelectedPartId] = useState("");
-  const [customPartNumber, setCustomPartNumber] = useState("");
-  const [partDescription, setPartDescription] = useState("");
-  const [heatNumber, setHeatNumber] = useState("");
-  const [materialGrade, setMaterialGrade] = useState("");
+  const [woNumber, setWoNumber] = useState(omsPrefill?.woNumber ?? "");
+  const [selectedPartId, setSelectedPartId] = useState(() => (omsPrefill ? items.find((i) => i.itemCode === omsPrefill.partNumber)?.id ?? "" : ""));
+  const [customPartNumber, setCustomPartNumber] = useState(omsPrefill?.partNumber ?? "");
+  const [partDescription, setPartDescription] = useState(omsPrefill?.partDescription ?? "");
+  const [heatNumber, setHeatNumber] = useState(omsPrefill?.heatNumber ?? "");
+  const [materialGrade, setMaterialGrade] = useState(omsPrefill?.materialGrade ?? "");
   const [materialCategory, setMaterialCategory] = useState<"PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING">("PRODUCTION");
-  const [outwardQtyRw, setOutwardQtyRw] = useState("");
-  const [returningFgQuantity, setReturningFgQuantity] = useState("");
+  const [outwardQtyRw, setOutwardQtyRw] = useState(omsPrefill ? String(omsPrefill.qty) : "");
+  const [returningFgQuantity, setReturningFgQuantity] = useState(omsPrefill ? String(omsPrefill.qty) : "");
   const [outwardWeight, setOutwardWeight] = useState("");
   const [length, setLength] = useState("");
   const [width, setWidth] = useState("");
@@ -118,8 +139,20 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
 
   // Pricing fields
   const [pricingBasis, setPricingBasis] = useState<"RM" | "FG">("RM");
-  const [ratePerQuantity, setRatePerQuantity] = useState("");
-  const [remarks, setRemarks] = useState("");
+  const [ratePerQuantity, setRatePerQuantity] = useState(() => {
+    if (!omsPrefill) return "";
+    const known = items.find((i) => i.itemCode === omsPrefill.partNumber);
+    return known?.rate ? String(known.rate) : "";
+  });
+  const [remarks, setRemarks] = useState(
+    omsPrefill
+      ? [
+          omsPrefill.processName ? `Process: ${omsPrefill.processName}` : "",
+          omsPrefill.stage ? `from ${omsPrefill.stage}` : "",
+          omsPrefill.targetReturnStage ? `returns to ${omsPrefill.targetReturnStage}` : "",
+        ].filter(Boolean).join(", ")
+      : "",
+  );
 
   // Line items for Tools / Company Property
   const [lineItems, setLineItems] = useState<LineItemState[]>([
@@ -311,6 +344,7 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
       remarks: remarks.trim() || undefined,
       submitForApproval,
       items: payloadItems,
+      ...(omsPrefill ? { omsIntentId: omsPrefill.omsIntentId, ...(selectedProcessId ? { processId: selectedProcessId } : {}) } : {}),
     };
 
     const res = await createDc(payload);
@@ -342,6 +376,37 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
         <div className="flex items-center gap-2 rounded-md bg-emerald-50 p-3 text-sm text-emerald-700 border border-emerald-200 font-medium">
           <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
           <span>{success}</span>
+        </div>
+      )}
+
+      {omsPrefill && (
+        <div className="rounded-md border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900" data-testid="oms-prefill-banner">
+          Pre-filled from the OMS vendor request for <strong>{omsPrefill.woNumber}</strong> ({omsPrefill.qty} pcs
+          {omsPrefill.processName ? `, ${omsPrefill.processName}` : ""}).{" "}
+          {!omsPrefill.vendorId && omsPrefill.vendorName
+            ? `Vendor "${omsPrefill.vendorName}" is not in the Supplier Master, so choose the supplier yourself. `
+            : ""}
+          Fill in the weight, size and rate, then create the DC.
+          <span className="mt-2 block text-slate-700">
+            Pieces will come back to <strong>{omsPrefill.targetReturnStage || "the gate SCM chose"}</strong>
+            {omsPrefill.heatNumber ? <> · heat <strong>{omsPrefill.heatNumber}</strong></> : null}.
+          </span>
+          {processes.length > 0 && (
+            <label className="mt-2 flex items-center gap-2 text-slate-700">
+              <span className="font-semibold">Process</span>
+              <select
+                data-testid="oms-process-select"
+                value={selectedProcessId}
+                onChange={(e) => setSelectedProcessId(e.target.value)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+              >
+                <option value="">-- Select process (reported to OMS) --</option>
+                {processes.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       )}
 
