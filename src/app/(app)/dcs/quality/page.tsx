@@ -21,6 +21,8 @@ export default async function QualityInspectionPage({ searchParams }: PageProps)
   const dcs = await prisma.deliveryChallan.findMany({
     where: {
       status: { in: ["QUALITY_PENDING", "STORE_CONFIRMED", "SECURITY_RETURNED", "STORE_VERIFIED"] },
+      // A DC from an OMS request takes its Quality from the OMS MRB, unless OMS said no MRB applies.
+      OR: [{ omsIntentId: null }, { omsMrbApplicable: false }],
     },
     include: { vendor: true },
     orderBy: { createdAt: "desc" },

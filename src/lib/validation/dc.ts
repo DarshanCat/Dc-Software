@@ -272,6 +272,8 @@ export const createDcSchema = z.object({
   ewayBillNumber: z.string().max(60).optional(),
   eSugamNumber: z.string().max(60).optional(),
   remarks: z.string().max(500).optional(),
+  // Set when the DC is created from an OMS vendor request (see services/oms-sync.service.ts).
+  omsIntentId: z.string().max(100).optional(),
   items: z.array(z.object({
     itemCode: z.string().optional(),
     itemDescription: z.string().min(1, "Item description is required"),
