@@ -1,0 +1,7 @@
+# gcloud builds submit . --config deploy/cloudrun/cloudbuild-migrate.yaml --substitutions _TAG=<tag> --region asia-south1
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "deploy/cloudrun/Dockerfile.migrate", "-t", "asia-south1-docker.pkg.dev/vspl-oms-510015/vspl-oms/dc-migrate:${_TAG}", "."]
+images: ["asia-south1-docker.pkg.dev/vspl-oms-510015/vspl-oms/dc-migrate:${_TAG}"]
+substitutions:
+  _TAG: latest
