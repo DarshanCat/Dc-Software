@@ -1,7 +1,15 @@
 import { describe, it, expect } from "vitest";
+import * as XLSX from "xlsx";
+import {
+  findMatchingJobWorkPricing,
+  collectSuggestedPartNumbers,
+  resolvePricingUomMode,
+  type JobWorkPricingRule,
+} from "../src/lib/job-work-pricing";
+import { buildJobWorkPricingWorkbook } from "../src/lib/job-work-pricing-excel";
 
-describe("Job Work Pricing Auto-Match and Amount Calculation", () => {
-  const samplePricings = [
+describe("Job Work Pricing Auto-Match, Suggestions, and Excel Export", () => {
+  const samplePricings: JobWorkPricingRule[] = [
     {
       id: "1",
       vendorId: "v-steel",
@@ -34,68 +42,129 @@ describe("Job Work Pricing Auto-Match and Amount Calculation", () => {
       uom: "KG",
       rate: 55,
     },
+    {
+      id: "5",
+      vendorId: "v-anugraha",
+      processId: "p-notch",
+      partNumber: "WDB33",
+      uom: "NO",
+      rate: 15,
+    },
   ];
 
-  function matchPricing(vendorId: string, processId: string, partNumber: string) {
-    const cleanPart = partNumber.trim().toUpperCase();
-    // 1. Exact match
-    let match = samplePricings.find(
-      (p) =>
-        p.vendorId === vendorId &&
-        p.processId === processId &&
-        cleanPart &&
-        p.partNumber.trim().toUpperCase() === cleanPart
-    );
-    // 2. Wildcard match
-    if (!match) {
-      match = samplePricings.find(
-        (p) =>
-          p.vendorId === vendorId &&
-          p.processId === processId &&
-          p.partNumber.toUpperCase().includes("ALL")
-      );
-    }
-    return match;
-  }
-
   function calculateAmount(pricingUom: string, rate: number, weightKg: number, qtyNos: number) {
-    const isKg = pricingUom === "KG" || pricingUom === "KGS";
+    const isKg = resolvePricingUomMode(pricingUom) === "KG";
     const usedQty = isKg ? weightKg : qtyNos;
     return Number((usedQty * rate).toFixed(2));
   }
 
   it("accurately matches exact vendor + process + part number for piece pricing", () => {
-    const matched = matchPricing("v-steel", "p-cut", "ADN2");
-    expect(matched).toBeDefined();
-    expect(matched?.rate).toBe(600);
-    expect(matched?.uom).toBe("NO");
-
-    const amount = calculateAmount(matched!.uom, matched!.rate, 120, 5);
-    expect(amount).toBe(3000); // 5 NOS * 600
+    const res = findMatchingJobWorkPricing({
+      pricings: samplePricings,
+      vendorId: "v-steel",
+      processId: "p-cut",
+      partNumber: " adn2 ",
+    });
+    expect(res?.matchType).toBe("EXACT");
+    expect(res?.match.rate).toBe(600);
+    expect(res?.match.uom).toBe("NO");
+    expect(calculateAmount(res!.match.uom, res!.match.rate, 120, 5)).toBe(3000);
   });
 
   it("accurately matches exact vendor + process + part number for KG pricing", () => {
-    const matched = matchPricing("v-ns", "p-zinc", "HIN21");
-    expect(matched).toBeDefined();
-    expect(matched?.rate).toBe(55);
-    expect(matched?.uom).toBe("KG");
-
-    const amount = calculateAmount(matched!.uom, matched!.rate, 100, 10);
-    expect(amount).toBe(5500); // 100 KG * 55
+    const res = findMatchingJobWorkPricing({
+      pricings: samplePricings,
+      vendorId: "v-ns",
+      processId: "p-zinc",
+      partNumber: "HIN21",
+    });
+    expect(res?.matchType).toBe("EXACT");
+    expect(res?.match.rate).toBe(55);
+    expect(resolvePricingUomMode(res?.match.uom)).toBe("KG");
+    expect(calculateAmount(res!.match.uom, res!.match.rate, 100, 10)).toBe(5500);
   });
 
-  it("accurately falls back to ALL PARTS wildcard for annealing", () => {
-    const matched = matchPricing("v-shine", "p-anneal", "CUSTOM_PART_999");
-    expect(matched).toBeDefined();
-    expect(matched?.rate).toBe(7.5);
-    expect(matched?.uom).toBe("KG");
-
-    const amount = calculateAmount(matched!.uom, matched!.rate, 200, 25);
-    expect(amount).toBe(1500); // 200 KG * 7.5
+  it("accurately falls back to ALL PARTS wildcard for annealing even with custom or empty part", () => {
+    const res = findMatchingJobWorkPricing({
+      pricings: samplePricings,
+      vendorId: "v-shine",
+      processId: "p-anneal",
+      partNumber: "CUSTOM_PART_999",
+    });
+    expect(res?.matchType).toBe("WILDCARD");
+    expect(res?.match.rate).toBe(7.5);
+    expect(res?.match.uom).toBe("KG");
+    expect(calculateAmount(res!.match.uom, res!.match.rate, 200, 25)).toBe(1500);
   });
 
-  it("returns undefined when vendor or process does not have a matching rule", () => {
-    const matched = matchPricing("v-other", "p-cut", "ADN2");
-    expect(matched).toBeUndefined();
+  it("auto-suggests processId and applies pricing when Vendor + Part uniquely identify a rule", () => {
+    const res = findMatchingJobWorkPricing({
+      pricings: samplePricings,
+      vendorId: "v-anugraha",
+      processId: "",
+      partNumber: "wdb33",
+    });
+    expect(res?.matchType).toBe("UNIQUE_VENDOR_PART");
+    expect(res?.suggestedProcessId).toBe("p-notch");
+    expect(res?.match.rate).toBe(15);
+    expect(res?.match.uom).toBe("NO");
+  });
+
+  it("returns null when vendor or process does not have a matching rule", () => {
+    const res = findMatchingJobWorkPricing({
+      pricings: samplePricings,
+      vendorId: "v-other",
+      processId: "p-cut",
+      partNumber: "ADN2",
+    });
+    expect(res).toBeNull();
+  });
+
+  it("collects concrete suggested part numbers prioritizing selected vendor and excluding ALL PARTS", () => {
+    const parts = collectSuggestedPartNumbers(samplePricings, "v-ns", "p-zinc", ["EXTRA1"]);
+    expect(parts[0]).toBe("HIN21");
+    expect(parts).toContain("WDB33");
+    expect(parts).toContain("EXTRA1");
+    expect(parts).not.toContain("ALL PARTS");
+  });
+
+  it("builds a valid Excel workbook with Job Work Rates and Part Master Rates sheets", () => {
+    const wb = buildJobWorkPricingWorkbook(
+      [
+        {
+          vendorName: "ANUGRAHA ENTERPRISES",
+          vendorCode: "V001",
+          processName: "For Notching",
+          processCode: "NOTCH",
+          partNumber: "WDB33",
+          uom: "NO",
+          rate: 15,
+          active: true,
+          notes: "Standard rate",
+          createdAt: "2026-12-02",
+        },
+      ],
+      [
+        {
+          partNumber: "PART-101",
+          partDescription: "Cast Bracket",
+          pricingBasis: "RW",
+          ratePerQuantity: 42.5,
+          uom: "NOS",
+          active: true,
+        },
+      ]
+    );
+
+    expect(wb.SheetNames).toEqual(["Job Work Rates", "Part Master Rates"]);
+    const jobWorkRows = XLSX.utils.sheet_to_json<Record<string, any>>(wb.Sheets["Job Work Rates"]);
+    expect(jobWorkRows).toHaveLength(1);
+    expect(jobWorkRows[0]["Part ID"]).toBe("WDB33");
+    expect(jobWorkRows[0]["Rate (INR)"]).toBe(15);
+
+    const partRows = XLSX.utils.sheet_to_json<Record<string, any>>(wb.Sheets["Part Master Rates"]);
+    expect(partRows).toHaveLength(1);
+    expect(partRows[0]["Part Number"]).toBe("PART-101");
+    expect(partRows[0]["Standard Rate (INR)"]).toBe(42.5);
   });
 });

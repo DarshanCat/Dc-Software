@@ -13,6 +13,7 @@ import { z } from "zod";
 import { stageResultBalance } from "@/analytics/math-engine";
 import { notifyUsersWithPermission } from "@/server/notifications/service";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
+import { findMatchingJobWorkPricing, resolvePricingUomMode } from "@/lib/job-work-pricing";
 import { closeDc, revalidateSecurityPaths } from "./actions";
 import { emitOmsEvent } from "@/services/oms-sync.service";
 import {
@@ -102,6 +103,35 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
   if (!input.vendorId) return { ok: false, error: "Supplier (Vendor) is mandatory." };
 
   const movementType = input.movementType || "MATERIAL";
+  let resolvedProcessId = input.processId || null;
+  let rate = input.ratePerQuantity ?? 0;
+  let resolvedRmUom = input.rmUom || "NOS";
+
+  if (
+    movementType === "MATERIAL" &&
+    rate <= 0 &&
+    input.vendorId &&
+    (prisma as any).jobWorkPricing?.findMany
+  ) {
+    const activeRules = await (prisma as any).jobWorkPricing.findMany({
+      where: { vendorId: input.vendorId, active: true },
+      select: { id: true, vendorId: true, processId: true, partNumber: true, uom: true, rate: true },
+    });
+    const matchedRule = findMatchingJobWorkPricing({
+      pricings: activeRules.map((r: any) => ({ ...r, rate: Number(r.rate) })),
+      vendorId: input.vendorId,
+      processId: resolvedProcessId,
+      partNumber: input.partNumber,
+    });
+    if (matchedRule) {
+      rate = matchedRule.match.rate;
+      resolvedRmUom = resolvePricingUomMode(matchedRule.match.uom);
+      if (!resolvedProcessId && matchedRule.suggestedProcessId) {
+        resolvedProcessId = matchedRule.suggestedProcessId;
+      }
+    }
+  }
+
   if (movementType === "MATERIAL") {
     if (!input.woNumber) return { ok: false, error: "Work Order (WO ID) is mandatory for Material DCs." };
     if (!input.department) return { ok: false, error: "Department is mandatory." };
@@ -120,7 +150,6 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
     if (!input.pricingBasis) {
       return { ok: false, error: "Please select a pricing basis: RW Quantity or Returning FG Quantity." };
     }
-    const rate = input.ratePerQuantity ?? 0;
     if (rate <= 0) {
       return { ok: false, error: "Rate Per Quantity must be greater than zero." };
     }
@@ -132,9 +161,11 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
     if (materialTypeError) return { ok: false, error: materialTypeError };
   }
 
-  const rate = input.ratePerQuantity ?? 0;
   let pricingQty = 0;
-  if (input.pricingBasis === "RW") {
+  const isPerKg = resolvedRmUom === "KG" || resolvedRmUom === "KGS";
+  if (isPerKg) {
+    pricingQty = input.outwardWeight || 0;
+  } else if (input.pricingBasis === "RW") {
     if (!input.outwardQtyRw || input.outwardQtyRw <= 0) {
       return { ok: false, error: "Outward Qty RW must be greater than zero when Price Based On is RW Quantity." };
     }
@@ -199,7 +230,7 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
         vendorId: input.vendorId,
         department: input.department ? input.department.trim() : null,
         purpose: input.purpose || "JOB_WORK",
-        processId: input.processId || null,
+        processId: resolvedProcessId,
 
         // Master Snapshot (Authoritative)
         supplierNameSnapshot: vendor.vendorName,
@@ -220,7 +251,7 @@ export async function createOutwardDc(input: CreateOutwardDcInput) {
         outwardWeight: input.outwardWeight ? new Prisma.Decimal(input.outwardWeight) : null,
         outwardGatingWeight: input.outwardGatingWeight ? new Prisma.Decimal(input.outwardGatingWeight) : null,
         outwardQtyRw: input.outwardQtyRw ? new Prisma.Decimal(input.outwardQtyRw) : null,
-        rmUom: input.rmUom || "NOS",
+        rmUom: resolvedRmUom,
         fgUom: input.fgUom || "NOS",
         outwardBoringWeight: input.outwardBoringWeight ? new Prisma.Decimal(input.outwardBoringWeight) : null,
         remarks: input.remarks || null,

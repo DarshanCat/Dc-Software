@@ -13,6 +13,10 @@ import { z } from "zod";
 import { notifyUsersWithPermission, createNotification } from "@/server/notifications/service";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
 import {
+  findMatchingJobWorkPricing,
+  resolvePricingUomMode,
+} from "@/lib/job-work-pricing";
+import {
   securityDispatchSchema,
   securityReturnSchema,
   storeVerificationSchema,
@@ -112,16 +116,45 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
     if (!processRec.active) return { ok: false, error: "Selected process is inactive." };
   }
 
+  let resolvedProcessId = data.processId || null;
+  let resolvedRatePerQuantity = data.ratePerQuantity ?? 0;
+  let resolvedPricingUom = data.pricingUom || "NOS";
+
+  if (
+    data.movementType === "MATERIAL" &&
+    resolvedRatePerQuantity <= 0 &&
+    data.vendorId &&
+    (prisma as any).jobWorkPricing?.findMany
+  ) {
+    const activeRules = await (prisma as any).jobWorkPricing.findMany({
+      where: { vendorId: data.vendorId, active: true },
+      select: { id: true, vendorId: true, processId: true, partNumber: true, uom: true, rate: true },
+    });
+    const matchedRule = findMatchingJobWorkPricing({
+      pricings: activeRules.map((r: any) => ({ ...r, rate: Number(r.rate) })),
+      vendorId: data.vendorId,
+      processId: resolvedProcessId,
+      partNumber: data.partNumber,
+    });
+    if (matchedRule) {
+      resolvedRatePerQuantity = matchedRule.match.rate;
+      resolvedPricingUom = resolvePricingUomMode(matchedRule.match.uom);
+      if (!resolvedProcessId && matchedRule.suggestedProcessId) {
+        resolvedProcessId = matchedRule.suggestedProcessId;
+      }
+    }
+  }
+
   let expectedAmount = 0;
-  const isPerKg = data.pricingUom === "KG" || data.pricingUom === "KGS";
+  const isPerKg = resolvedPricingUom === "KG" || resolvedPricingUom === "KGS";
   let pricingQty = 0;
-  if (data.movementType === "MATERIAL" && data.ratePerQuantity) {
+  if (data.movementType === "MATERIAL" && resolvedRatePerQuantity > 0) {
     if (isPerKg) {
       pricingQty = data.outwardWeight || 0;
-      expectedAmount = Number((pricingQty * data.ratePerQuantity).toFixed(2));
+      expectedAmount = Number((pricingQty * resolvedRatePerQuantity).toFixed(2));
     } else if (data.pricingBasis) {
       pricingQty = data.pricingBasis === "RM" ? (data.rmQuantity || 0) : (data.returnFgQuantity || 0);
-      expectedAmount = Number((pricingQty * data.ratePerQuantity).toFixed(2));
+      expectedAmount = Number((pricingQty * resolvedRatePerQuantity).toFixed(2));
     }
   }
 
@@ -157,17 +190,17 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
         materialType: (data.materialType || (data.materialCategory as any)) || null,
         materialCategory: data.materialType || data.materialCategory || "PRODUCTION",
         pricingBasis: data.pricingBasis || null,
-        ratePerQuantity: data.ratePerQuantity ? new Prisma.Decimal(data.ratePerQuantity) : null,
+        ratePerQuantity: resolvedRatePerQuantity > 0 ? new Prisma.Decimal(resolvedRatePerQuantity) : null,
         expectedAmount: expectedAmount > 0 ? new Prisma.Decimal(expectedAmount) : null,
         pricingQuantitySnapshot: pricingQty > 0 ? new Prisma.Decimal(pricingQty) : null,
         pricingSnapshot: expectedAmount > 0 ? new Prisma.Decimal(expectedAmount) : null,
-        rmUom: data.pricingUom || "NOS",
+        rmUom: resolvedPricingUom,
         vendorId: data.vendorId || null,
         supplierNameSnapshot: vendor ? vendor.vendorName : null,
         supplierAddressSnapshot: vendor ? (formatVendorFullAddress(vendor) || null) : null,
         supplierGstSnapshot: vendor ? (vendor.gstNumber || null) : null,
         purpose: data.purpose,
-        processId: data.processId || null,
+        processId: resolvedProcessId,
         expectedReturnDate: data.expectedReturnDate ? new Date(data.expectedReturnDate) : null,
         ewayBillNumber: data.ewayBillNumber || null,
         eSugamNumber: data.eSugamNumber || null,

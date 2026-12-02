@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createOutwardDc, CreateOutwardDcInput } from "@/server/dcs/extended-actions";
 import { Button } from "@/components/ui/button";
-import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
+import { Loader2, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import { useTallyNavigation } from "@/hooks/use-tally-navigation";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
+import {
+  findMatchingJobWorkPricing,
+  collectSuggestedPartNumbers,
+  resolvePricingUomMode,
+  type JobWorkPricingRule,
+} from "@/lib/job-work-pricing";
 
 interface VendorOption {
   id: string;
@@ -22,18 +28,28 @@ interface VendorOption {
   country: string | null;
 }
 
+interface OutwardItemOption {
+  id: string;
+  partNumber: string;
+  partDescription: string;
+  rate: number | null;
+}
+
 interface Props {
   vendors: VendorOption[];
   processes: { id: string; code: string; name: string }[];
+  jobWorkPricings?: JobWorkPricingRule[];
+  items?: OutwardItemOption[];
 }
 
-export function OutwardDcForm({ vendors, processes }: Props) {
+export function OutwardDcForm({ vendors, processes, jobWorkPricings = [], items = [] }: Props) {
   const router = useRouter();
   const { containerRef, handleKeyDown } = useTallyNavigation({
     onValidationError: (_el, msg) => setError(msg),
   });
 
   const [selectedVendorId, setSelectedVendorId] = useState("");
+  const [selectedProcessId, setSelectedProcessId] = useState("");
   const [department, setDepartment] = useState("PRODUCTION");
   const [woNumber, setWoNumber] = useState("");
   const [partNumber, setPartNumber] = useState("");
@@ -41,7 +57,10 @@ export function OutwardDcForm({ vendors, processes }: Props) {
   const [materialGrade, setMaterialGrade] = useState("");
   const [materialType, setMaterialType] = useState<"PRODUCTION" | "CONVERSION" | "CONTINUOUS_CASTING" | "REWORK" | "">("");
   const [pricingBasis, setPricingBasis] = useState<"RW" | "FG">("RW");
+  const [pricingUom, setPricingUom] = useState<"NOS" | "KG">("NOS");
   const [ratePerQuantity, setRatePerQuantity] = useState<string>("");
+  const [autoPricingNotice, setAutoPricingNotice] = useState<string | null>(null);
+  const autoAppliedRateRef = useRef<string | null>(null);
   const [outwardWeight, setOutwardWeight] = useState<string>("");
   const [outwardGatingWeight, setOutwardGatingWeight] = useState<string>("");
   const [outwardQtyRw, setOutwardQtyRw] = useState<string>("");
@@ -58,6 +77,63 @@ export function OutwardDcForm({ vendors, processes }: Props) {
   const [success, setSuccess] = useState<string | null>(null);
 
   const selectedVendor = vendors.find((v) => v.id === selectedVendorId);
+
+  const suggestedPartNumbers = useMemo(
+    () =>
+      collectSuggestedPartNumbers(
+        jobWorkPricings,
+        selectedVendorId,
+        selectedProcessId,
+        items.map((i) => i.partNumber)
+      ),
+    [jobWorkPricings, selectedVendorId, selectedProcessId, items]
+  );
+
+  useEffect(() => {
+    const cleanPart = partNumber.trim().toUpperCase();
+    const matchedItem = items.find((i) => i.partNumber.trim().toUpperCase() === cleanPart);
+    if (matchedItem) {
+      setPartDescription(matchedItem.partDescription);
+    }
+
+    const result = findMatchingJobWorkPricing({
+      pricings: jobWorkPricings,
+      vendorId: selectedVendorId,
+      processId: selectedProcessId,
+      partNumber: cleanPart,
+    });
+
+    if (result) {
+      const { match, suggestedProcessId } = result;
+      if (suggestedProcessId && !selectedProcessId) {
+        setSelectedProcessId(suggestedProcessId);
+      }
+      const nextRate = String(match.rate);
+      autoAppliedRateRef.current = nextRate;
+      setRatePerQuantity(nextRate);
+      setPricingUom(resolvePricingUomMode(match.uom));
+      const vName = vendors.find((v) => v.id === selectedVendorId)?.vendorName || "Vendor";
+      const effProcId = selectedProcessId || suggestedProcessId || match.processId;
+      const pName = processes.find((p) => p.id === effProcId)?.name || "Standard";
+      setAutoPricingNotice(
+        `✨ Auto-applied job work rate: ₹${match.rate.toFixed(2)} / ${match.uom} (${vName} • ${pName} • ${match.partNumber})`
+      );
+    } else {
+      setAutoPricingNotice(null);
+      if (autoAppliedRateRef.current !== null && ratePerQuantity === autoAppliedRateRef.current) {
+        autoAppliedRateRef.current = null;
+        setRatePerQuantity(matchedItem?.rate ? String(matchedItem.rate) : "");
+      }
+    }
+  }, [selectedVendorId, selectedProcessId, partNumber, jobWorkPricings, items, vendors, processes]);
+
+  const activePricingQty =
+    pricingUom === "KG"
+      ? Number(outwardWeight || 0)
+      : pricingBasis === "RW"
+      ? Number(outwardQtyRw || 0)
+      : Number(returningFgQuantity || 0);
+  const calculatedAmount = (activePricingQty * Number(ratePerQuantity || 0)).toFixed(2);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -90,6 +166,7 @@ export function OutwardDcForm({ vendors, processes }: Props) {
 
     const payload: CreateOutwardDcInput = {
       vendorId: selectedVendorId,
+      processId: selectedProcessId || undefined,
       department,
       woNumber: woNumber.trim(),
       partNumber: partNumber.trim(),
@@ -98,6 +175,7 @@ export function OutwardDcForm({ vendors, processes }: Props) {
       materialType: materialType || undefined,
       materialCategory: materialType || undefined,
       pricingBasis,
+      rmUom: pricingUom,
       ratePerQuantity: ratePerQuantity ? parseFloat(ratePerQuantity) : undefined,
       outwardWeight: outwardWeight ? parseFloat(outwardWeight) : undefined,
       outwardGatingWeight: outwardGatingWeight ? parseFloat(outwardGatingWeight) : undefined,
@@ -231,13 +309,36 @@ export function OutwardDcForm({ vendors, processes }: Props) {
             <label className="block text-xs font-semibold text-slate-700 mb-1">Part Number *</label>
             <input
               type="text"
+              list="outward-dc-part-suggestions"
               data-tally-id="partNumber"
               value={partNumber}
               onChange={(e) => setPartNumber(e.target.value)}
-              placeholder="e.g. PN-9988"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="e.g. WDB33, HIN16, BLV3"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono uppercase"
               required
             />
+            <datalist id="outward-dc-part-suggestions">
+              {suggestedPartNumbers.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Job Work Standard *</label>
+            <select
+              data-tally-id="processId"
+              value={selectedProcessId}
+              onChange={(e) => setSelectedProcessId(e.target.value)}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+            >
+              <option value="">-- Select Job Work --</option>
+              {processes.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -348,6 +449,18 @@ export function OutwardDcForm({ vendors, processes }: Props) {
           </div>
 
           <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Rate Basis Unit</label>
+            <select
+              value={pricingUom}
+              onChange={(e) => setPricingUom(e.target.value as "NOS" | "KG")}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+            >
+              <option value="NOS">PER PIECE (NOS / NO)</option>
+              <option value="KG">PER KILOGRAM (KG)</option>
+            </select>
+          </div>
+
+          <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Price Based On *</label>
             <select
               data-tally-id="pricingBasis"
@@ -362,18 +475,38 @@ export function OutwardDcForm({ vendors, processes }: Props) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Rate Per Quantity *</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Rate Per {pricingUom === "KG" ? "KG" : "Quantity"} (₹) *</label>
             <input
               type="number"
               step="0.01"
               min="0.01"
               data-tally-id="ratePerQuantity"
               value={ratePerQuantity}
-              onChange={(e) => setRatePerQuantity(e.target.value)}
+              onChange={(e) => {
+                autoAppliedRateRef.current = null;
+                setRatePerQuantity(e.target.value);
+              }}
               placeholder="e.g. 45.50"
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
               required
             />
+          </div>
+
+          <div className="md:col-span-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
+            <div className="flex items-center gap-2 text-emerald-800 font-medium">
+              {autoPricingNotice ? (
+                <>
+                  <Sparkles className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+                  <span>{autoPricingNotice}</span>
+                </>
+              ) : (
+                <span className="text-slate-600">Select Supplier, Part Number, and Job Work Standard for automatic rate lookup.</span>
+              )}
+            </div>
+            <div className="font-bold text-slate-900 whitespace-nowrap">
+              Calculated Amount ({pricingUom === "KG" ? `${outwardWeight || 0} KG` : `${activePricingQty} NOS`} × ₹{ratePerQuantity || "0.00"}):{" "}
+              <span className="font-mono text-emerald-700 text-sm">₹{calculatedAmount}</span>
+            </div>
           </div>
 
           <div>

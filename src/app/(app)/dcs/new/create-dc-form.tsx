@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createDc, CreateDcInput } from "@/server/dcs/actions";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,11 @@ import { Loader2, CheckCircle2, AlertCircle, Plus, Trash2, Download, FileSpreads
 import { useTallyNavigation } from "@/hooks/use-tally-navigation";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
 import { parseExcelOrCsvFile, downloadToolItemsTemplate } from "@/lib/tool-excel";
+import {
+  findMatchingJobWorkPricing,
+  collectSuggestedPartNumbers,
+  resolvePricingUomMode,
+} from "@/lib/job-work-pricing";
 
 interface VendorOption {
   id: string;
@@ -187,6 +192,18 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
   const [success, setSuccess] = useState<string | null>(null);
 
   const selectedVendor = vendors.find((v) => v.id === selectedVendorId);
+  const autoAppliedRateRef = useRef<string | null>(null);
+
+  const suggestedPartNumbers = useMemo(
+    () =>
+      collectSuggestedPartNumbers(
+        jobWorkPricings,
+        selectedVendorId,
+        selectedProcessId,
+        items.map((i) => i.itemCode)
+      ),
+    [jobWorkPricings, selectedVendorId, selectedProcessId, items]
+  );
 
   function handleMovementTypeChange(type: "MATERIAL" | "TOOL" | "COMPANY_PROPERTY") {
     setMovementType(type);
@@ -203,55 +220,61 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
     }
   }
 
-  function checkAndApplyAutoPricing(
-    vendorId: string,
-    processId: string,
-    partId: string,
-    typedPart: string
-  ) {
-    if (movementType !== "MATERIAL") return;
-    if (!vendorId || !processId) {
+  useEffect(() => {
+    if (movementType !== "MATERIAL") {
       setAutoPricingNotice(null);
       return;
     }
-    const partNum = (typedPart || items.find((i) => i.id === partId)?.itemCode || "").trim().toUpperCase();
 
-    // 1. Exact match on partNumber
-    let match = jobWorkPricings.find(
-      (p) =>
-        p.vendorId === vendorId &&
-        p.processId === processId &&
-        partNum &&
-        p.partNumber.trim().toUpperCase() === partNum
-    );
+    const activePartNum =
+      customPartNumber.trim() ||
+      items.find((i) => i.id === selectedPartId)?.itemCode ||
+      "";
 
-    // 2. Wildcard match (e.g. ALL PARTS / ALL)
-    if (!match) {
-      match = jobWorkPricings.find(
-        (p) =>
-          p.vendorId === vendorId &&
-          p.processId === processId &&
-          p.partNumber.toUpperCase().includes("ALL")
-      );
-    }
+    const result = findMatchingJobWorkPricing({
+      pricings: jobWorkPricings,
+      vendorId: selectedVendorId,
+      processId: selectedProcessId,
+      partNumber: activePartNum,
+    });
 
-    if (match) {
-      setRatePerQuantity(String(match.rate));
-      const uomMode = match.uom === "KG" || match.uom === "KGS" ? "KG" : "NOS";
-      setPricingUom(uomMode);
-      const vName = vendors.find((v) => v.id === vendorId)?.vendorName || "Vendor";
-      const pName = processes.find((p) => p.id === processId)?.name || "Standard";
+    if (result) {
+      const { match, suggestedProcessId } = result;
+      if (suggestedProcessId && !selectedProcessId) {
+        setSelectedProcessId(suggestedProcessId);
+      }
+      const nextRate = String(match.rate);
+      autoAppliedRateRef.current = nextRate;
+      setRatePerQuantity(nextRate);
+      setPricingUom(resolvePricingUomMode(match.uom));
+      const vName = vendors.find((v) => v.id === selectedVendorId)?.vendorName || "Vendor";
+      const effProcessId = selectedProcessId || suggestedProcessId || match.processId;
+      const pName = processes.find((p) => p.id === effProcessId)?.name || "Standard";
       setAutoPricingNotice(
         `✨ Auto-applied job work rate: ₹${match.rate.toFixed(2)} / ${match.uom} (${vName} • ${pName} • ${match.partNumber})`
       );
     } else {
       setAutoPricingNotice(null);
+      if (autoAppliedRateRef.current !== null && ratePerQuantity === autoAppliedRateRef.current) {
+        autoAppliedRateRef.current = null;
+        const itemRate = items.find((i) => i.id === selectedPartId)?.rate;
+        setRatePerQuantity(itemRate ? String(itemRate) : "");
+      }
     }
-  }
+  }, [
+    movementType,
+    selectedVendorId,
+    selectedProcessId,
+    selectedPartId,
+    customPartNumber,
+    jobWorkPricings,
+    items,
+    vendors,
+    processes,
+  ]);
 
   function handleVendorChange(vendorId: string) {
     setSelectedVendorId(vendorId);
-    checkAndApplyAutoPricing(vendorId, selectedProcessId, selectedPartId, customPartNumber);
   }
 
   function handlePartChange(partId: string) {
@@ -259,6 +282,7 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
     if (!partId) {
       setPartDescription("");
       setRatePerQuantity("");
+      autoAppliedRateRef.current = null;
       setAutoPricingNotice(null);
       return;
     }
@@ -267,9 +291,11 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
     if (foundItem) {
       setCustomPartNumber(itemCode);
       setPartDescription(foundItem.description || foundItem.itemName || "");
-      if (foundItem.rate) setRatePerQuantity(String(foundItem.rate));
+      if (foundItem.rate) {
+        autoAppliedRateRef.current = null;
+        setRatePerQuantity(String(foundItem.rate));
+      }
     }
-    checkAndApplyAutoPricing(selectedVendorId, selectedProcessId, partId, itemCode);
   }
 
   function handleAssetSelect(index: number, assetId: string) {
@@ -840,19 +866,23 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
                     ))}
                   </select>
                 ) : (
-                  <input
-                    type="text"
-                    data-tally-id="partNumber"
-                    value={customPartNumber}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCustomPartNumber(val);
-                      checkAndApplyAutoPricing(selectedVendorId, selectedProcessId, selectedPartId, val);
-                    }}
-                    placeholder="e.g. PN-9988"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                    required
-                  />
+                  <>
+                    <input
+                      type="text"
+                      list="create-dc-part-suggestions"
+                      data-tally-id="partNumber"
+                      value={customPartNumber}
+                      onChange={(e) => setCustomPartNumber(e.target.value)}
+                      placeholder="e.g. WDB33, HIN16, BLV3"
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono uppercase"
+                      required
+                    />
+                    <datalist id="create-dc-part-suggestions">
+                      {suggestedPartNumbers.map((part) => (
+                        <option key={part} value={part} />
+                      ))}
+                    </datalist>
+                  </>
                 )}
               </div>
 
@@ -861,11 +891,7 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
                 <select
                   data-tally-id="processId"
                   value={selectedProcessId}
-                  onChange={(e) => {
-                  const newProc = e.target.value;
-                  setSelectedProcessId(newProc);
-                  checkAndApplyAutoPricing(selectedVendorId, newProc, selectedPartId, customPartNumber);
-                }}
+                  onChange={(e) => setSelectedProcessId(e.target.value)}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
                 >
                   <option value="">-- Select Job Work --</option>
@@ -1394,7 +1420,10 @@ export function CreateDcForm({ vendors, items = [], departments = [], assets = [
                   step="0.01"
                   min="0"
                   value={ratePerQuantity}
-                  onChange={(e) => setRatePerQuantity(e.target.value)}
+                  onChange={(e) => {
+                    autoAppliedRateRef.current = null;
+                    setRatePerQuantity(e.target.value);
+                  }}
                   placeholder={`Rate in ₹ per ${pricingUom}`}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                   required

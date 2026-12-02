@@ -6,7 +6,8 @@ import { updateItemMaster } from "@/server/masters/items";
 import { createJobWorkPricing, updateJobWorkPricing } from "@/server/masters/job-work-pricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Edit2, Plus, Sparkles, Building2, Wrench, Layers } from "lucide-react";
+import { Edit2, Plus, Sparkles, Layers, Download } from "lucide-react";
+import { downloadJobWorkPricingExcel } from "@/lib/job-work-pricing-excel";
 
 export interface JobWorkPricingData {
   id: string;
@@ -84,8 +85,12 @@ export function PricingMasterClient({
   // Edit Job Work Rate state
   const [editRateItem, setEditRateItem] = useState<JobWorkPricingData | null>(null);
   const [editRateForm, setEditRateForm] = useState({
+    vendorId: "",
+    processId: "",
+    partNumber: "",
     rate: "",
     uom: "KG",
+    notes: "",
     active: true,
   });
 
@@ -145,8 +150,12 @@ export function PricingMasterClient({
   function openEditRate(item: JobWorkPricingData) {
     setEditRateItem(item);
     setEditRateForm({
+      vendorId: item.vendorId,
+      processId: item.processId,
+      partNumber: item.partNumber,
       rate: String(item.rate),
       uom: item.uom,
+      notes: item.notes || "",
       active: item.active,
     });
     setError(null);
@@ -156,17 +165,21 @@ export function PricingMasterClient({
     if (!editRateItem) return;
     setError(null);
     setSuccess(null);
+    if (!editRateForm.vendorId) return setError("Please select a vendor.");
+    if (!editRateForm.processId) return setError("Please select a job work standard.");
+    if (!editRateForm.partNumber.trim()) return setError("Please enter Part ID / Number (or ALL PARTS).");
     const rateVal = parseFloat(editRateForm.rate);
     if (isNaN(rateVal) || rateVal < 0) return setError("Please enter a valid rate (₹).");
 
     setBusy(true);
     const res = await updateJobWorkPricing({
       id: editRateItem.id,
-      vendorId: editRateItem.vendorId,
-      processId: editRateItem.processId,
-      partNumber: editRateItem.partNumber,
+      vendorId: editRateForm.vendorId,
+      processId: editRateForm.processId,
+      partNumber: editRateForm.partNumber.trim().toUpperCase(),
       uom: editRateForm.uom,
       rate: rateVal,
+      notes: editRateForm.notes.trim(),
       active: editRateForm.active,
     });
     setBusy(false);
@@ -264,12 +277,24 @@ export function PricingMasterClient({
               onChange={(e) => setSearch(e.target.value)}
               className="max-w-xs text-xs font-sans"
             />
-            {canCreate && !showAddRate && !editRateItem && (
-              <Button onClick={() => setShowAddRate(true)} className="flex items-center gap-1.5 text-xs">
-                <Plus className="h-3.5 w-3.5" />
-                Add Job Work Rate
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => downloadJobWorkPricingExcel(filteredJobWorkRates, items)}
+                className="flex items-center gap-1.5 text-xs border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                title="Download Pricing Master as Excel (.xlsx)"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-700" />
+                Download Excel (.xlsx)
               </Button>
-            )}
+              {canCreate && !showAddRate && !editRateItem && (
+                <Button onClick={() => setShowAddRate(true)} className="flex items-center gap-1.5 text-xs">
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Job Work Rate
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Add Job Work Rate Form */}
@@ -370,9 +395,44 @@ export function PricingMasterClient({
           {editRateItem && (
             <div className="rounded-lg border border-amber-300 bg-amber-50/60 p-4 space-y-3">
               <h2 className="text-sm font-bold text-amber-950">
-                Edit Rate: {editRateItem.vendorName} — {editRateItem.processName} ({editRateItem.partNumber})
+                Edit Rate: {editRateItem.vendorName} — {editRateItem.processName} ({editRateForm.partNumber || editRateItem.partNumber})
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Vendor *</label>
+                  <select
+                    value={editRateForm.vendorId}
+                    onChange={(e) => setEditRateForm({ ...editRateForm, vendorId: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                  >
+                    <option value="">-- Select Vendor --</option>
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>{v.vendorName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Job Work Standard *</label>
+                  <select
+                    value={editRateForm.processId}
+                    onChange={(e) => setEditRateForm({ ...editRateForm, processId: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+                  >
+                    <option value="">-- Select Standard / Process --</option>
+                    {processes.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Part ID / Number *</label>
+                  <Input
+                    placeholder="e.g. WDB33 or ALL PARTS"
+                    value={editRateForm.partNumber}
+                    onChange={(e) => setEditRateForm({ ...editRateForm, partNumber: e.target.value })}
+                    className="text-xs font-mono uppercase bg-white"
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Rate (₹) *</label>
                   <Input
@@ -381,7 +441,7 @@ export function PricingMasterClient({
                     min="0"
                     value={editRateForm.rate}
                     onChange={(e) => setEditRateForm({ ...editRateForm, rate: e.target.value })}
-                    className="text-xs font-mono"
+                    className="text-xs font-mono bg-white"
                   />
                 </div>
                 <div>
@@ -406,6 +466,15 @@ export function PricingMasterClient({
                     <option value="true">Active</option>
                     <option value="false">Inactive</option>
                   </select>
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Notes</label>
+                  <Input
+                    placeholder="Optional notes or remarks"
+                    value={editRateForm.notes}
+                    onChange={(e) => setEditRateForm({ ...editRateForm, notes: e.target.value })}
+                    className="text-xs bg-white"
+                  />
                 </div>
               </div>
               <div className="flex gap-2 pt-1">
@@ -490,8 +559,20 @@ export function PricingMasterClient({
               onChange={(e) => setSearch(e.target.value)}
               className="max-w-xs text-xs font-sans"
             />
-            <div className="text-xs text-slate-500 font-medium">
-              Authoritative Pricing Source: <span className="font-bold text-slate-800">Part Master Rates &amp; Basis</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => downloadJobWorkPricingExcel(jobWorkPricings, filteredItems)}
+                className="flex items-center gap-1.5 text-xs border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                title="Download Pricing Master as Excel (.xlsx)"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-700" />
+                Download Excel (.xlsx)
+              </Button>
+              <div className="text-xs text-slate-500 font-medium">
+                Authoritative Pricing Source: <span className="font-bold text-slate-800">Part Master Rates &amp; Basis</span>
+              </div>
             </div>
           </div>
 

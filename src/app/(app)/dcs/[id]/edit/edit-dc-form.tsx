@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { updateOutwardDc, UpdateOutwardDcInput } from "@/server/dcs/extended-actions";
 import { Button } from "@/components/ui/button";
 import { Loader2, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import { useTallyNavigation } from "@/hooks/use-tally-navigation";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
+import {
+  findMatchingJobWorkPricing,
+  collectSuggestedPartNumbers,
+  resolvePricingUomMode,
+} from "@/lib/job-work-pricing";
 
 interface VendorOption {
   id: string;
@@ -130,43 +135,41 @@ export function EditDcForm({ dc, vendors, items = [], departments = [], processe
 
   const selectedVendor = vendors.find((v) => v.id === selectedVendorId);
 
+  const suggestedPartNumbers = useMemo(
+    () =>
+      collectSuggestedPartNumbers(
+        jobWorkPricings,
+        selectedVendorId,
+        selectedProcessId,
+        items.map((i) => i.itemCode)
+      ),
+    [jobWorkPricings, selectedVendorId, selectedProcessId, items]
+  );
+
   function checkAndApplyAutoPricing(
     vendorId: string,
     processId: string,
     partId: string,
     typedPart: string
   ) {
-    if (!vendorId || !processId) {
-      setAutoPricingNotice(null);
-      return;
-    }
     const partNum = (typedPart || items.find((i) => i.id === partId)?.itemCode || "").trim().toUpperCase();
+    const result = findMatchingJobWorkPricing({
+      pricings: jobWorkPricings,
+      vendorId,
+      processId,
+      partNumber: partNum,
+    });
 
-    // 1. Exact match on partNumber
-    let match = jobWorkPricings.find(
-      (p) =>
-        p.vendorId === vendorId &&
-        p.processId === processId &&
-        partNum &&
-        p.partNumber.trim().toUpperCase() === partNum
-    );
-
-    // 2. Wildcard match (e.g. ALL PARTS / ALL)
-    if (!match) {
-      match = jobWorkPricings.find(
-        (p) =>
-          p.vendorId === vendorId &&
-          p.processId === processId &&
-          p.partNumber.toUpperCase().includes("ALL")
-      );
-    }
-
-    if (match) {
+    if (result) {
+      const { match, suggestedProcessId } = result;
+      if (suggestedProcessId && !processId) {
+        setSelectedProcessId(suggestedProcessId);
+      }
       setRatePerQuantity(String(match.rate));
-      const uomMode = match.uom === "KG" || match.uom === "KGS" ? "KG" : "NOS";
-      setPricingUom(uomMode);
+      setPricingUom(resolvePricingUomMode(match.uom));
       const vName = vendors.find((v) => v.id === vendorId)?.vendorName || "Vendor";
-      const pName = processes.find((p) => p.id === processId)?.name || "Standard";
+      const effProcId = processId || suggestedProcessId || match.processId;
+      const pName = processes.find((p) => p.id === effProcId)?.name || "Standard";
       setAutoPricingNotice(
         `✨ Auto-applied job work rate: ₹${match.rate.toFixed(2)} / ${match.uom} (${vName} • ${pName} • ${match.partNumber})`
       );
@@ -411,19 +414,27 @@ export function EditDcForm({ dc, vendors, items = [], departments = [], processe
                   ))}
                 </select>
               ) : (
-                <input
-                  type="text"
-                  data-tally-id="partNumber"
-                  value={customPartNumber}
-                  onChange={(e) => {
+                <>
+                  <input
+                    type="text"
+                    list="edit-dc-part-suggestions"
+                    data-tally-id="partNumber"
+                    value={customPartNumber}
+                    onChange={(e) => {
                       const val = e.target.value;
                       setCustomPartNumber(val);
                       checkAndApplyAutoPricing(selectedVendorId, selectedProcessId, selectedPartId, val);
                     }}
-                  placeholder="e.g. PN-9988"
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                />
+                    placeholder="e.g. WDB33, HIN16, BLV3"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono uppercase"
+                    required
+                  />
+                  <datalist id="edit-dc-part-suggestions">
+                    {suggestedPartNumbers.map((part) => (
+                      <option key={part} value={part} />
+                    ))}
+                  </datalist>
+                </>
               )}
             </div>
 

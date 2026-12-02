@@ -141,13 +141,44 @@ export async function updateJobWorkPricing(input: UpdateJobWorkPricingInput) {
   const existing = await prisma.jobWorkPricing.findUnique({ where: { id: input.id } });
   if (!existing) return { ok: false, error: "Pricing entry not found." };
 
+  const vendorId = (input.vendorId !== undefined ? input.vendorId : existing.vendorId || "").trim();
+  const processId = (input.processId !== undefined ? input.processId : existing.processId).trim();
+  const partNumber = (input.partNumber !== undefined ? input.partNumber : existing.partNumber).trim().toUpperCase();
+  const uom = (input.uom || existing.uom).trim().toUpperCase();
+  const active = input.active !== undefined ? input.active : existing.active;
+
+  if (!vendorId) return { ok: false, error: "Vendor is required." };
+  if (!processId) return { ok: false, error: "Job Work Standard / Process is required." };
+  if (!partNumber) return { ok: false, error: "Part ID / Number is required." };
+
+  if (active) {
+    const duplicate = await prisma.jobWorkPricing.findFirst({
+      where: {
+        id: { not: input.id },
+        vendorId,
+        processId,
+        partNumber,
+        active: true,
+      },
+    });
+    if (duplicate) {
+      return {
+        ok: false,
+        error: `Another active rate for this Vendor, Job Work Standard, and Part ID (${partNumber}) already exists.`,
+      };
+    }
+  }
+
   const updated = await prisma.jobWorkPricing.update({
     where: { id: input.id },
     data: {
-      uom: (input.uom || existing.uom).trim().toUpperCase(),
+      vendorId,
+      processId,
+      partNumber,
+      uom,
       rate: new Prisma.Decimal(rateNum),
       notes: input.notes !== undefined ? (input.notes?.trim() || null) : existing.notes,
-      active: input.active !== undefined ? input.active : existing.active,
+      active,
     },
   });
 
@@ -157,16 +188,28 @@ export async function updateJobWorkPricing(input: UpdateJobWorkPricingInput) {
     module: "JobWorkPricing",
     entityType: "JobWorkPricing",
     entityId: updated.id,
+    oldValue: {
+      vendorId: existing.vendorId,
+      processId: existing.processId,
+      partNumber: existing.partNumber,
+      rate: Number(existing.rate),
+      uom: existing.uom,
+      active: existing.active,
+    },
     newValue: {
+      vendorId: updated.vendorId,
+      processId: updated.processId,
+      partNumber: updated.partNumber,
       rate: rateNum,
       uom: updated.uom,
       active: updated.active,
     },
-    reason: `Job Work Pricing updated: ₹${rateNum}/${updated.uom}`,
+    reason: `Job Work Pricing updated (${updated.partNumber}): ₹${rateNum}/${updated.uom}`,
   });
 
   revalidatePath("/masters/pricing");
   revalidatePath("/dcs/new");
+  revalidatePath("/dcs/outward");
   revalidatePath("/dcs");
   return { ok: true };
 }
