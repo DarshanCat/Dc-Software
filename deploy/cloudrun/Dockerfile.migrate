@@ -1,0 +1,9 @@
+# One-off runner for `prisma migrate deploy` (the app image does not migrate). Used by the Cloud Run job `dc-migrate`.
+# The job needs DATABASE_URL and DIRECT_URL (both from secret DC_DATABASE_URL) and the Cloud SQL attachment.
+FROM node:20-alpine
+RUN apk add --no-cache libc6-compat openssl
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY prisma ./prisma/
+RUN npm ci
+CMD ["npx", "prisma", "migrate", "deploy"]
