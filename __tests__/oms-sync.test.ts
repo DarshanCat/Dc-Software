@@ -134,6 +134,13 @@ describe("event bodies match the contract", () => {
     expect(r.ok && r.body.dispatched_qty).toBe(120);
   });
 
+  it("a conversion DC reports the request's finished pieces, not the raw material it sent (1 blank -> 10 pieces)", () => {
+    const r = buildOmsEventBody("vendor-trips", dc({ securityDispatchQuantity: "1", materialCategory: "CONVERSION" }), intent, "e");
+    expect(r.ok && r.body.dispatched_qty).toBe(120);
+    const prod = buildOmsEventBody("vendor-trips", dc({ securityDispatchQuantity: "50", materialCategory: "PRODUCTION" }), intent, "e");
+    expect(prod.ok && prod.body.dispatched_qty).toBe(50);                 // production DCs still report what Security entered
+  });
+
   it("vendor-trips cannot be built from a quantity in KG (it must not claim pieces)", () => {
     const r = buildOmsEventBody("vendor-trips", dc({ rmUom: "KG" }), intent, "e");
     expect(r.ok).toBe(false);
