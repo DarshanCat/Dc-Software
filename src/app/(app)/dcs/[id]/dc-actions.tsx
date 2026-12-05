@@ -118,11 +118,20 @@ export function DcActions({
   const [secRemarks, setSecRemarks] = useState("");
 
   // Store Verification (Store records storeReceivedQty and store weights)
-  const [storeReceivedQtyInput, setStoreReceivedQtyInput] = useState(String(dcData.storeReceivedQty || dcData.actualInwardQty || dcData.returnFgQuantity || ""));
+  // storeReceivedQty on the DC is the CUMULATIVE total already received across
+  // any earlier partial batches; the input here is always THIS batch's quantity,
+  // defaulting to whatever remains outstanding.
+  const storeExpectedQty = Number(dcData.actualInwardQty ?? dcData.returnFgQuantity ?? 0);
+  const storeAlreadyReceived = Number(dcData.storeReceivedQty ?? 0);
+  const storeRemainingQty = Math.max(storeExpectedQty - storeAlreadyReceived, 0);
+  const [storeReceivedQtyInput, setStoreReceivedQtyInput] = useState(
+    String(storeRemainingQty || storeExpectedQty || ""),
+  );
   const [storeReceivedDate, setStoreReceivedDate] = useState(new Date().toISOString().split("T")[0]);
   const [storeGatingWeight, setStoreGatingWeight] = useState("");
   const [storeBoringWeight, setStoreBoringWeight] = useState("");
   const [storeRemarks, setStoreRemarks] = useState("");
+  const [storeFinalReceipt, setStoreFinalReceipt] = useState(false);
 
   // Manager Payment Approval (Quality results are read-only)
   const [managerRemarks, setManagerRemarks] = useState("");
@@ -259,10 +268,10 @@ export function DcActions({
           </Button>
         )}
 
-        {/* 6. SECURITY_RETURNED -> STORE_VERIFIED (Material) or CUSTODIAN_VERIFIED (Other DCs) */}
-        {status === "SECURITY_RETURNED" && dcData.movementType === "MATERIAL" && permissions.canStoreVerify && (
+        {/* 6. SECURITY_RETURNED / PARTIALLY_RECEIVED -> STORE_VERIFIED (Material) or CUSTODIAN_VERIFIED (Other DCs) */}
+        {["SECURITY_RETURNED", "PARTIALLY_RECEIVED"].includes(status) && dcData.movementType === "MATERIAL" && permissions.canStoreVerify && (
           <Button disabled={busy} onClick={() => setModal("STORE_VERIFY")} className="bg-cyan-700 hover:bg-cyan-800 text-white">
-            Store Material Verification
+            {status === "PARTIALLY_RECEIVED" ? "Record Remaining Store Receipt" : "Store Material Verification"}
           </Button>
         )}
 
@@ -564,24 +573,43 @@ export function DcActions({
             <h3 className="text-base font-bold text-slate-900">Store Receipt Confirmation</h3>
             <p className="text-xs text-slate-500">Confirm physical material receipt into store inventory.</p>
 
-            <div className="rounded-md bg-slate-50 p-3 border border-slate-200 text-xs">
-              <span className="text-slate-500 block">Security Actual Inward Qty</span>
-              <span className="font-bold text-blue-900 text-sm">{dcData.actualInwardQty ?? 0} NOS</span>
-            </div>
-
-            {Number(storeReceivedQtyInput) !== (dcData.actualInwardQty ?? 0) && Number(storeReceivedQtyInput) > 0 && (
-              <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-md text-xs font-medium">
-                ⚠ Store Received Qty ({storeReceivedQtyInput}) differs from Security Actual Inward Qty ({dcData.actualInwardQty ?? 0}). Variance will be recorded.
+            <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50 p-3 border border-slate-200 text-xs">
+              <div>
+                <span className="text-slate-500 block">Expected Qty</span>
+                <span className="font-bold text-blue-900 text-sm">{storeExpectedQty > 0 ? `${storeExpectedQty} NOS` : "Not shown"}</span>
               </div>
+              <div>
+                <span className="text-slate-500 block">Already Received</span>
+                <span className="font-bold text-slate-900 text-sm">{storeAlreadyReceived} NOS</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Remaining</span>
+                <span className="font-bold text-amber-700 text-sm">{storeExpectedQty > 0 ? `${storeRemainingQty} NOS` : "Not shown"}</span>
+              </div>
+            </div>
+            {storeExpectedQty <= 0 && (
+              <p className="text-[11px] text-slate-500 -mt-2">
+                The expected quantity isn&apos;t shown to Stores for this DC so your count stays independent of Security&apos;s. Enter what you physically received — the system will tell you if it&apos;s a partial or full receipt after you submit.
+              </p>
             )}
+
+            {Number(storeReceivedQtyInput) > 0 &&
+              storeAlreadyReceived + Number(storeReceivedQtyInput) < storeExpectedQty - 0.001 &&
+              !storeFinalReceipt && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-md text-xs font-medium">
+                  ⚠ This will leave {(storeExpectedQty - storeAlreadyReceived - Number(storeReceivedQtyInput)).toFixed(3)} NOS still outstanding.
+                  The DC will move to PARTIALLY RECEIVED so the rest can be logged later — or tick &quot;No more material expected&quot; below to close it now.
+                </div>
+              )}
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Store Received Quantity (NOS) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Store Received Quantity This Batch (NOS) *</label>
                 <Input
                   type="number"
                   step="0.001"
                   min="0.001"
+                  max={storeRemainingQty > 0 ? storeRemainingQty : undefined}
                   value={storeReceivedQtyInput}
                   onChange={(e) => setStoreReceivedQtyInput(e.target.value)}
                 />
@@ -618,6 +646,16 @@ export function DcActions({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Store Remarks</label>
                 <Input value={storeRemarks} onChange={(e) => setStoreRemarks(e.target.value)} placeholder="Store location or verification notes" />
               </div>
+              {Number(storeReceivedQtyInput) > 0 && storeAlreadyReceived + Number(storeReceivedQtyInput) < storeExpectedQty - 0.001 && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={storeFinalReceipt}
+                    onChange={(e) => setStoreFinalReceipt(e.target.checked)}
+                  />
+                  No more material expected — accept this as final despite the shortfall
+                </label>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" onClick={() => setModal(null)} disabled={busy}>Cancel</Button>
@@ -630,13 +668,16 @@ export function DcActions({
                       storeGatingWeight: storeGatingWeight ? Number(storeGatingWeight) : undefined,
                       storeBoringWeight: storeBoringWeight ? Number(storeBoringWeight) : undefined,
                       storeRemarks,
+                      finalReceipt: storeFinalReceipt,
                     }),
                   )
                 }
                 disabled={busy || !storeReceivedQtyInput || Number(storeReceivedQtyInput) <= 0}
                 className="bg-cyan-700 text-white"
               >
-                Submit Store Verification
+                {storeAlreadyReceived + Number(storeReceivedQtyInput || 0) < storeExpectedQty - 0.001 && !storeFinalReceipt
+                  ? "Record Partial Receipt"
+                  : "Submit Store Verification"}
               </Button>
             </div>
           </div>

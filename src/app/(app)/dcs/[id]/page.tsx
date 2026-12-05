@@ -195,6 +195,10 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
         nextActionPrompt = "Material received at gate. Store confirmation required for inventory entry.";
         responsibleRoleText = "Store Department";
         break;
+      case "PARTIALLY_RECEIVED":
+        nextActionPrompt = "Store has recorded a partial receipt. Record the remaining quantity when it arrives from the vendor — Quality Inspection unlocks once the full quantity is received.";
+        responsibleRoleText = "Store Department";
+        break;
       case "STORE_CONFIRMED":
       case "STORE_VERIFIED":
       case "QUALITY_PENDING":
@@ -316,7 +320,7 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
           isCommercialService: dc.isCommercialService,
           rmQuantity: dc.outwardQtyRw ? Number(dc.outwardQtyRw) : Number(dc.rmQuantity ?? 0),
           returnFgQuantity: dc.returnFgQuantity ? Number(dc.returnFgQuantity) : null,
-          actualInwardQty: dc.actualInwardQty ? Number(dc.actualInwardQty) : null,
+          actualInwardQty: dc.actualInwardQty != null ? Number(dc.actualInwardQty) : (dc.securityFgQuantity != null ? Number(dc.securityFgQuantity) : null),
           storeReceivedQty: dc.storeReceivedQty ? Number(dc.storeReceivedQty) : null,
           goodQty: dc.goodQty ? Number(dc.goodQty) : null,
           rejectionQty: dc.rejectionQty ? Number(dc.rejectionQty) : null,

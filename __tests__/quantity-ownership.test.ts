@@ -113,6 +113,7 @@ describe("Quantity Ownership & Responsibilities (Security / Store / Quality)", (
         storeReceivedQty: 48,
         storeReceivedDate: "2026-09-04",
         storeRemarks: "2 pcs variance noticed during store unboxing",
+        finalReceipt: true,
       });
 
       expect(res.ok).toBe(true);
@@ -122,6 +123,40 @@ describe("Quantity Ownership & Responsibilities (Security / Store / Quality)", (
           data: expect.objectContaining({
             status: "STORE_VERIFIED",
             storeReceivedQty: expect.anything(),
+          }),
+        })
+      );
+    });
+
+    it("leaves the DC PARTIALLY_RECEIVED and open for a later batch when Store records a short receipt without accepting it as final", async () => {
+      vi.mocked(getSessionUser).mockResolvedValue({
+        id: "store-user-1",
+        email: "store@factory.com",
+        roleKeys: ["STORES"],
+      } as any);
+
+      vi.mocked(prisma.deliveryChallan.findUnique).mockResolvedValue({
+        id: "dc-101",
+        dcNumber: "DC-2026-00101",
+        status: "SECURITY_RETURNED",
+        actualInwardQty: 60,
+        storeReceivedQty: null,
+      } as any);
+
+      vi.mocked(prisma.deliveryChallan.update).mockResolvedValue({ id: "dc-101" } as any);
+
+      const res = await submitStoreVerification("dc-101", {
+        storeReceivedQty: 30,
+        storeReceivedDate: "2026-09-04",
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.status).toBe("PARTIALLY_RECEIVED");
+      expect(prisma.deliveryChallan.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "dc-101" },
+          data: expect.objectContaining({
+            status: "PARTIALLY_RECEIVED",
           }),
         })
       );

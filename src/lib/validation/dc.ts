@@ -63,6 +63,7 @@ export const storeVerificationSchema = z.object({
   storeGatingWeight: optionalFiniteNumber("Store Gating Weight must be a valid number."),
   storeBoringWeight: optionalFiniteNumber("Store Boring Weight must be a valid number."),
   storeRemarks: optionalText("Store remarks are invalid."),
+  finalReceipt: z.boolean().optional(),
 });
 
 export const custodianVerificationSchema = z.object({
@@ -113,6 +114,7 @@ export const storeReceiptConfirmSchema = z.object({
   storeGatingWeight: optionalFiniteNumber("Store Gating Weight must be a valid number."),
   storeBoringWeight: optionalFiniteNumber("Store Boring Weight must be a valid number."),
   storeRemarks: optionalText("Store remarks are invalid."),
+  finalReceipt: z.boolean().optional(),
 });
 
 export const qualityInspectionSchema = z.object({

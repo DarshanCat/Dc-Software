@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const ROLE_CLOSURE_STATUSES: Record<string, DcStatus[]> = {
   SECURITY: ["DISPATCHED", "AT_VENDOR"],
-  STORES: ["SECURITY_RETURNED", "STORE_VERIFIED", "CUSTODIAN_VERIFIED"],
+  STORES: ["SECURITY_RETURNED", "PARTIALLY_RECEIVED", "STORE_VERIFIED", "CUSTODIAN_VERIFIED"],
   QUALITY: ["STORE_VERIFIED", "QUALITY_COMPLETED"],
   MANAGEMENT: ["QUALITY_COMPLETED", "FINAL_APPROVED", "APPROVED_FOR_PAYMENT", "CUSTODIAN_VERIFIED"],
   ACCOUNTS: ["APPROVED_FOR_PAYMENT", "CUSTODIAN_VERIFIED", "CLOSED"],
@@ -30,6 +30,7 @@ export default async function CloseDcPage({
     "DISPATCHED",
     "AT_VENDOR",
     "SECURITY_RETURNED",
+    "PARTIALLY_RECEIVED",
     "STORE_VERIFIED",
     "CUSTODIAN_VERIFIED",
     "FINAL_APPROVED",
@@ -38,12 +39,12 @@ export default async function CloseDcPage({
   ];
 
   if (stage === "security") statusFilter = ["DISPATCHED", "AT_VENDOR"];
-  else if (stage === "store") statusFilter = ["SECURITY_RETURNED", "CUSTODIAN_VERIFIED"];
+  else if (stage === "store") statusFilter = ["SECURITY_RETURNED", "PARTIALLY_RECEIVED", "CUSTODIAN_VERIFIED"];
   else if (stage === "quality") statusFilter = ["STORE_VERIFIED", "QUALITY_COMPLETED"];
   else if (stage === "manager") statusFilter = ["QUALITY_COMPLETED", "FINAL_APPROVED"];
   else if (stage === "accounts") statusFilter = ["APPROVED_FOR_PAYMENT", "CUSTODIAN_VERIFIED"];
   else if (stage === "closed") statusFilter = ["CLOSED"];
-  else statusFilter = ["DISPATCHED", "AT_VENDOR", "SECURITY_RETURNED", "STORE_VERIFIED", "CUSTODIAN_VERIFIED", "FINAL_APPROVED", "APPROVED_FOR_PAYMENT"];
+  else statusFilter = ["DISPATCHED", "AT_VENDOR", "SECURITY_RETURNED", "PARTIALLY_RECEIVED", "STORE_VERIFIED", "CUSTODIAN_VERIFIED", "FINAL_APPROVED", "APPROVED_FOR_PAYMENT"];
 
   // Enforce role-based DC filtering for non-admin users
   if (!isAdmin) {
@@ -79,6 +80,8 @@ export default async function CloseDcPage({
         return { stage: "Awaiting Security Return", role: "Security", color: "bg-amber-100 text-amber-900 border-amber-300" };
       case "SECURITY_RETURNED":
         return { stage: "Awaiting Store / Custodian Verification", role: "Stores / Custodian", color: "bg-cyan-100 text-cyan-900 border-cyan-300" };
+      case "PARTIALLY_RECEIVED":
+        return { stage: "Partially Received — Remaining Qty Awaited", role: "Stores", color: "bg-orange-100 text-orange-900 border-orange-300" };
       case "STORE_VERIFIED":
         return { stage: "Awaiting Quality Inspection", role: "Quality / Manager", color: "bg-teal-100 text-teal-900 border-teal-300" };
       case "CUSTODIAN_VERIFIED":

@@ -736,6 +736,7 @@ export interface ConfirmStoreReceiptInput {
   storeGatingWeight?: number;
   storeBoringWeight?: number;
   storeRemarks?: string;
+  finalReceipt?: boolean;
 }
 
 export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
@@ -749,29 +750,47 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: input.dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
 
-  if (dc.status !== "SECURITY_RETURNED") {
-    return { ok: false, error: `DC must be in SECURITY_RETURNED status for Store Receipt Confirmation. Current: ${dc.status}` };
+  if (dc.status !== "SECURITY_RETURNED" && dc.status !== "PARTIALLY_RECEIVED") {
+    return { ok: false, error: `DC must be in SECURITY_RETURNED or PARTIALLY_RECEIVED status for Store Receipt Confirmation. Current: ${dc.status}` };
   }
 
-  const actualInward = Number(dc.actualInwardQty ?? dc.securityFgQuantity ?? 0);
   if (input.storeReceivedQty <= 0) {
     return { ok: false, error: "Store Received Quantity must be greater than zero." };
   }
 
-  if (input.storeReceivedQty > actualInward && actualInward > 0) {
-    return { ok: false, error: `Store Received Qty (${input.storeReceivedQty}) cannot be greater than Actual Inward Qty (${actualInward}).` };
+  const expectedQty = Number(dc.actualInwardQty ?? dc.securityFgQuantity ?? 0);
+  const alreadyReceived = Number(dc.storeReceivedQty ?? 0);
+  const cumulativeQty = alreadyReceived + input.storeReceivedQty;
+
+  if (expectedQty > 0 && cumulativeQty - expectedQty > 0.001) {
+    const remaining = Math.max(expectedQty - alreadyReceived, 0);
+    return {
+      ok: false,
+      error: `Store Received Qty (${input.storeReceivedQty}) exceeds the remaining expected quantity (${remaining.toFixed(3)}). Already received ${alreadyReceived} of an expected ${expectedQty}.`,
+    };
   }
+
+  const isFullyReceived = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
+  const newStatus: DcStatus = isFullyReceived || input.finalReceipt ? "STORE_VERIFIED" : "PARTIALLY_RECEIVED";
+  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
 
   const now = new Date();
   const recDate = input.storeReceivedDate ? new Date(input.storeReceivedDate) : now;
+
+  const reason =
+    newStatus === "STORE_VERIFIED"
+      ? isFullyReceived
+        ? `Store Receipt Confirmed (${input.storeReceivedQty}, Total Received: ${cumulativeQty}). Moved to STORE_VERIFIED.`
+        : `Store Receipt accepted as final despite shortfall (${input.storeReceivedQty}, Total Received: ${cumulativeQty} of expected ${expectedQty}). Moved to STORE_VERIFIED.`
+      : `Partial Store Receipt recorded (${input.storeReceivedQty}, Total Received So Far: ${cumulativeQty} of expected ${expectedQty}, Remaining: ${remainingAfter}).`;
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
       where: { id: input.dcId },
       data: {
-        status: "STORE_VERIFIED",
-        storeReceivedQty: new Prisma.Decimal(input.storeReceivedQty),
-        storeVerifiedFgQuantity: new Prisma.Decimal(input.storeReceivedQty),
+        status: newStatus,
+        storeReceivedQty: new Prisma.Decimal(cumulativeQty),
+        storeVerifiedFgQuantity: new Prisma.Decimal(cumulativeQty),
         storeReceivedDate: recDate,
         storeGatingWeight: input.storeGatingWeight !== undefined ? new Prisma.Decimal(input.storeGatingWeight) : undefined,
         storeBoringWeight: input.storeBoringWeight !== undefined ? new Prisma.Decimal(input.storeBoringWeight) : undefined,
@@ -785,9 +804,9 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
       data: {
         dcId: input.dcId,
         fromStatus: dc.status,
-        toStatus: "STORE_VERIFIED",
+        toStatus: newStatus,
         changedBy: user!.id,
-        reason: `Store Receipt Confirmed (${input.storeReceivedQty}). Moved to STORE_VERIFIED.`,
+        reason,
       },
     }),
   ]);
@@ -798,7 +817,7 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
     module: "DeliveryChallan",
     entityType: "DeliveryChallan",
     entityId: input.dcId,
-    reason: `Store confirmed quantity ${input.storeReceivedQty}`,
+    reason: `Store confirmed quantity ${input.storeReceivedQty} (total received ${cumulativeQty})`,
   });
 
   await notifyUsersWithPermission(
@@ -806,19 +825,22 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
     PERMISSIONS.RECEIPT_EDIT,
     {
       type: "DC_STATUS",
-      title: `Store Confirmed - DC ${dc.dcNumber}`,
-      body: `Store confirmed ${input.storeReceivedQty} NOS for DC ${dc.dcNumber}. Quality inspection pending.`,
+      title: newStatus === "STORE_VERIFIED" ? `Store Confirmed - DC ${dc.dcNumber}` : `Partial Store Receipt - DC ${dc.dcNumber}`,
+      body:
+        newStatus === "STORE_VERIFIED"
+          ? `Store confirmed ${cumulativeQty} NOS for DC ${dc.dcNumber}. Quality inspection pending.`
+          : `Store received ${input.storeReceivedQty} NOS for DC ${dc.dcNumber} (${cumulativeQty} of ${expectedQty} so far). Remaining ${remainingAfter} NOS still expected from vendor.`,
       entityType: "DeliveryChallan",
       entityId: input.dcId,
       targetUrl: `/dcs/${input.dcId}`,
     }
   );
 
-  if (dc.omsIntentId) await emitOmsEvent("returns", input.dcId);
+  if (dc.omsIntentId && newStatus === "STORE_VERIFIED") await emitOmsEvent("returns", input.dcId);
 
   revalidatePath(`/dcs/${input.dcId}`);
   revalidatePath("/dcs");
-  return { ok: true };
+  return { ok: true, status: newStatus };
 }
 
 // ---------------- 4. QUALITY INSPECTION (QUALITY ROLE ONLY) ----------------

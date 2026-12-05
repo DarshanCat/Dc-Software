@@ -8,7 +8,7 @@ import { PERMISSIONS } from "@/config/permissions";
 import { writeAudit } from "@/server/audit";
 import { nextNumber, fiscalYearOf } from "@/services/number-sequence.service";
 import { generateQrToken } from "@/services/dispatch.service";
-import { Prisma } from "@prisma/client";
+import { Prisma, DcStatus } from "@prisma/client";
 import { z } from "zod";
 import { notifyUsersWithPermission, createNotification } from "@/server/notifications/service";
 import { formatVendorFullAddress } from "@/lib/vendor-address";
@@ -807,12 +807,13 @@ export async function submitStoreVerification(
     storeGatingWeight?: number;
     storeBoringWeight?: number;
     storeRemarks?: string;
+    finalReceipt?: boolean;
     goodQty?: any;
     rejectionQty?: any;
     scrapQty?: any;
     qualityDecision?: any;
   },
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; status?: string }> {
   const user = await getSessionUser();
   const permCheck = await checkPermission(user, PERMISSIONS.STORE_VERIFY);
   if (!permCheck.ok) return permCheck;
@@ -835,23 +836,46 @@ export async function submitStoreVerification(
 
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
-  if (dc.status !== "SECURITY_RETURNED") {
-    return { ok: false, error: `DC must be in SECURITY_RETURNED status for Store Verification. Current: ${dc.status}` };
+  if (dc.status !== "SECURITY_RETURNED" && dc.status !== "PARTIALLY_RECEIVED") {
+    return { ok: false, error: `DC must be in SECURITY_RETURNED or PARTIALLY_RECEIVED status for Store Verification. Current: ${dc.status}` };
   }
   if (dc.movementType && dc.movementType !== "MATERIAL") {
     return { ok: false, error: "Store verification is strictly for Material DCs. Use Custodian Verification for Other DCs." };
   }
 
+  const expectedQty = Number(dc.actualInwardQty ?? dc.securityFgQuantity ?? 0);
+  const alreadyReceived = Number(dc.storeReceivedQty ?? 0);
+  const cumulativeQty = alreadyReceived + input.storeReceivedQty;
+
+  if (expectedQty > 0 && cumulativeQty - expectedQty > 0.001) {
+    const remaining = Math.max(expectedQty - alreadyReceived, 0);
+    return {
+      ok: false,
+      error: `Store Received Qty (${input.storeReceivedQty}) exceeds the remaining expected quantity (${remaining.toFixed(3)}). Already received ${alreadyReceived} of an expected ${expectedQty}.`,
+    };
+  }
+
+  const isFullyReceived = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
+  const newStatus: DcStatus = isFullyReceived || input.finalReceipt ? "STORE_VERIFIED" : "PARTIALLY_RECEIVED";
+  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
+
   const now = new Date();
   const storeDate = input.storeReceivedDate ? new Date(input.storeReceivedDate) : now;
+
+  const reason =
+    newStatus === "STORE_VERIFIED"
+      ? isFullyReceived
+        ? `Store Verification completed (Received Qty: ${input.storeReceivedQty}, Total Received: ${cumulativeQty})`
+        : `Store Verification accepted as final despite shortfall (Received Qty: ${input.storeReceivedQty}, Total Received: ${cumulativeQty} of expected ${expectedQty})`
+      : `Partial Store Receipt recorded (Received Qty: ${input.storeReceivedQty}, Total Received So Far: ${cumulativeQty} of expected ${expectedQty}, Remaining: ${remainingAfter})`;
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
       where: { id: dcId },
       data: {
-        status: "STORE_VERIFIED",
-        storeReceivedQty: new Prisma.Decimal(input.storeReceivedQty),
-        storeVerifiedFgQuantity: new Prisma.Decimal(input.storeReceivedQty),
+        status: newStatus,
+        storeReceivedQty: new Prisma.Decimal(cumulativeQty),
+        storeVerifiedFgQuantity: new Prisma.Decimal(cumulativeQty),
         storeReceivedDate: storeDate,
         storeGatingWeight: input.storeGatingWeight ? new Prisma.Decimal(input.storeGatingWeight) : null,
         storeBoringWeight: input.storeBoringWeight ? new Prisma.Decimal(input.storeBoringWeight) : null,
@@ -863,10 +887,10 @@ export async function submitStoreVerification(
     prisma.statusHistory.create({
       data: {
         dcId,
-        fromStatus: "SECURITY_RETURNED",
-        toStatus: "STORE_VERIFIED",
+        fromStatus: dc.status,
+        toStatus: newStatus,
         changedBy: user!.id,
-        reason: `Store Verification completed (Received Qty: ${input.storeReceivedQty})`,
+        reason,
       },
     }),
   ]);
@@ -877,14 +901,14 @@ export async function submitStoreVerification(
     module: "DeliveryChallan",
     entityType: "DeliveryChallan",
     entityId: dcId,
-    reason: `Store confirmed quantity ${input.storeReceivedQty}`,
+    reason: `Store confirmed quantity ${input.storeReceivedQty} (total received ${cumulativeQty})`,
   });
 
-  if (dc.omsIntentId) await emitOmsEvent("returns", dcId);
+  if (dc.omsIntentId && newStatus === "STORE_VERIFIED") await emitOmsEvent("returns", dcId);
 
   revalidatePath(`/dcs/${dcId}`);
   revalidatePath("/dcs");
-  return { ok: true };
+  return { ok: true, status: newStatus };
 }
 
 // ================= 8B. CUSTODIAN VERIFICATION (OTHER DCS: SECURITY_RETURNED -> CUSTODIAN_VERIFIED / APPROVED_FOR_PAYMENT) =================
