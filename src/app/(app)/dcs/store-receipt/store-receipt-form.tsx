@@ -14,6 +14,7 @@ interface DcOption {
   partNumber: string;
   department: string;
   actualInwardQty: number;
+  storeReceivedQty: number;
   status: string;
 }
 
@@ -31,12 +32,15 @@ export function StoreReceiptForm({ dcs }: Props) {
   const [storeBoringWeight, setStoreBoringWeight] = useState<string>("");
   const [remarks, setRemarks] = useState("");
 
+  const [finalReceipt, setFinalReceipt] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const selectedDc = dcs.find((d) => d.id === selectedDcId);
   const actualInward = selectedDc ? selectedDc.actualInwardQty : 0;
+  const alreadyReceived = selectedDc ? selectedDc.storeReceivedQty : 0;
+  const remainingQty = Math.max(actualInward - alreadyReceived, 0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,8 +50,8 @@ export function StoreReceiptForm({ dcs }: Props) {
     if (!selectedDcId) return setError("Please select a Delivery Challan.");
     const numQty = parseFloat(storeReceivedQty);
     if (isNaN(numQty) || numQty <= 0) return setError("Store Received Quantity must be > 0.");
-    if (numQty > actualInward && actualInward > 0) {
-      return setError(`Store Received Qty (${numQty}) cannot exceed Actual Inward Qty (${actualInward}).`);
+    if (alreadyReceived + numQty > actualInward && actualInward > 0 && alreadyReceived + numQty - actualInward > 0.001) {
+      return setError(`Store Received Qty (${numQty}) exceeds the remaining expected quantity (${remainingQty}).`);
     }
 
     setLoading(true);
@@ -59,6 +63,7 @@ export function StoreReceiptForm({ dcs }: Props) {
       storeGatingWeight: storeGatingWeight ? parseFloat(storeGatingWeight) : undefined,
       storeBoringWeight: storeBoringWeight ? parseFloat(storeBoringWeight) : undefined,
       storeRemarks: remarks.trim() || undefined,
+      finalReceipt,
     };
 
     const res = await confirmStoreReceipt(payload);
@@ -66,6 +71,9 @@ export function StoreReceiptForm({ dcs }: Props) {
 
     if (!res.ok) {
       setError(res.error || "An error occurred while confirming store receipt.");
+    } else if (res.status === "PARTIALLY_RECEIVED") {
+      setSuccess(`Partial receipt recorded for DC ${selectedDc?.dcNumber}. ${(remainingQty - numQty).toFixed(3)} NOS still outstanding — the DC remains open for the next batch.`);
+      setTimeout(() => router.push(`/dcs/${selectedDcId}`), 1500);
     } else {
       setSuccess(`Store receipt confirmed for DC ${selectedDc?.dcNumber}. Moved to QUALITY_PENDING.`);
       setTimeout(() => router.push(`/dcs/${selectedDcId}`), 1200);
@@ -82,20 +90,24 @@ export function StoreReceiptForm({ dcs }: Props) {
           onChange={(e) => {
             setSelectedDcId(e.target.value);
             const dc = dcs.find((d) => d.id === e.target.value);
-            if (dc) setStoreReceivedQty(String(dc.actualInwardQty));
+            setFinalReceipt(false);
+            if (dc) {
+              const remaining = Math.max(dc.actualInwardQty - dc.storeReceivedQty, 0);
+              setStoreReceivedQty(String(remaining || dc.actualInwardQty));
+            }
           }}
           className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
         >
           <option value="">-- Select Inward Received DC --</option>
           {dcs.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.dcNumber} — {d.vendorName} (WO: {d.woNumber}, Inward Qty: {d.actualInwardQty} NOS)
+              {d.dcNumber} — {d.vendorName} (WO: {d.woNumber}, Inward Qty: {d.actualInwardQty} NOS{d.status === "PARTIALLY_RECEIVED" ? `, Received so far: ${d.storeReceivedQty} NOS` : ""})
             </option>
           ))}
         </select>
 
         {selectedDc && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 rounded-md bg-slate-50 p-4 border border-slate-200 text-xs">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 rounded-md bg-slate-50 p-4 border border-slate-200 text-xs">
             <div>
               <span className="text-slate-500 block">Supplier</span>
               <span className="font-semibold text-slate-900">{selectedDc.vendorName}</span>
@@ -111,6 +123,10 @@ export function StoreReceiptForm({ dcs }: Props) {
             <div>
               <span className="text-slate-500 block">Actual Inward Qty</span>
               <span className="font-bold text-blue-700 text-sm">{selectedDc.actualInwardQty} NOS</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">Remaining</span>
+              <span className="font-bold text-amber-700 text-sm">{remainingQty} NOS</span>
             </div>
           </div>
         )}
@@ -140,18 +156,18 @@ export function StoreReceiptForm({ dcs }: Props) {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Store Received Qty (NOS) *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Store Received Qty This Batch (NOS) *</label>
               <input
                 type="number"
                 step="0.001"
                 min="0.001"
-                max={actualInward}
+                max={remainingQty || actualInward}
                 value={storeReceivedQty}
                 onChange={(e) => setStoreReceivedQty(e.target.value)}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-bold text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
-              <span className="text-[11px] text-slate-500 block mt-1">Max allowed: {actualInward} NOS</span>
+              <span className="text-[11px] text-slate-500 block mt-1">Max allowed: {remainingQty || actualInward} NOS</span>
             </div>
 
             <div>
@@ -201,6 +217,13 @@ export function StoreReceiptForm({ dcs }: Props) {
             </div>
           </div>
 
+          {Number(storeReceivedQty) > 0 && alreadyReceived + Number(storeReceivedQty) < actualInward - 0.001 && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={finalReceipt} onChange={(e) => setFinalReceipt(e.target.checked)} />
+              No more material expected from this vendor for this DC — accept this as final despite the shortfall
+            </label>
+          )}
+
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
@@ -212,6 +235,8 @@ export function StoreReceiptForm({ dcs }: Props) {
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Confirming Store Receipt...
                 </span>
+              ) : alreadyReceived + Number(storeReceivedQty || 0) < actualInward - 0.001 && !finalReceipt ? (
+                "RECORD PARTIAL RECEIPT"
               ) : (
                 "CONFIRM STORE RECEIPT"
               )}

@@ -13,6 +13,7 @@ const MY_DC_STATUS_COLORS: Record<string, string> = {
   DISPATCHED: "bg-indigo-100 text-indigo-700",
   AT_VENDOR: "bg-purple-100 text-purple-700",
   SECURITY_RETURNED: "bg-amber-100 text-amber-900",
+  PARTIALLY_RECEIVED: "bg-orange-100 text-orange-900",
   STORE_VERIFIED: "bg-cyan-100 text-cyan-900",
   QUALITY_COMPLETED: "bg-purple-100 text-purple-900",
   APPROVED_FOR_PAYMENT: "bg-emerald-100 text-emerald-900",
@@ -37,7 +38,7 @@ export default async function StoreDashboardPage({
 
   const [storeVerifyQueueRaw, pendingApprovalRaw, draftDcsRaw, allDcsResult] = await Promise.all([
     prisma.deliveryChallan.findMany({
-      where: { status: "SECURITY_RETURNED" },
+      where: { status: { in: ["SECURITY_RETURNED", "PARTIALLY_RECEIVED"] } },
       include: { vendor: true, process: true },
       orderBy: { updatedAt: "desc" },
     }),
@@ -86,7 +87,7 @@ export default async function StoreDashboardPage({
         <div className="rounded-lg border border-cyan-200 bg-cyan-50/50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">1. Store Verification Queue</p>
           <p className="mt-2 text-3xl font-extrabold text-cyan-950">{storeVerifyQueue.length}</p>
-          <p className="mt-1 text-[11px] text-cyan-700">Status: SECURITY_RETURNED</p>
+          <p className="mt-1 text-[11px] text-cyan-700">Status: SECURITY_RETURNED / PARTIALLY_RECEIVED</p>
         </div>
 
         <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-4">
@@ -116,13 +117,15 @@ export default async function StoreDashboardPage({
               <th className="px-4 py-2.5">Vendor</th>
               <th className="px-4 py-2.5">Part Number</th>
               <th className="px-4 py-2.5 text-right">Expected FG Qty</th>
+              <th className="px-4 py-2.5 text-right">Received So Far</th>
+              <th className="px-4 py-2.5">Status</th>
               <th className="px-4 py-2.5 text-center">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {storeVerifyQueue.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-6 text-center text-slate-400 italic">No returned DCs awaiting store verification.</td>
+                <td colSpan={7} className="p-6 text-center text-slate-400 italic">No returned DCs awaiting store verification.</td>
               </tr>
             ) : (
               storeVerifyQueue.map((dc) => (
@@ -134,12 +137,20 @@ export default async function StoreDashboardPage({
                   <td className="px-4 py-3 text-right font-mono font-semibold">
                     {dc.returnFgQuantity != null ? Number(dc.returnFgQuantity).toFixed(3) : "—"}
                   </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold">
+                    {dc.storeReceivedQty != null ? Number(dc.storeReceivedQty).toFixed(3) : "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${MY_DC_STATUS_COLORS[dc.status] ?? "bg-slate-100 text-slate-600"}`}>
+                      {dc.status.replace(/_/g, " ")}
+                    </span>
+                  </td>
                   <td className="px-4 py-3 text-center">
                     <Link
                       href={`/dcs/${dc.id}`}
                       className="inline-block rounded bg-cyan-700 px-3 py-1 text-xs font-bold text-white hover:bg-cyan-800"
                     >
-                      Store Verify
+                      {dc.status === "PARTIALLY_RECEIVED" ? "Record Remaining" : "Store Verify"}
                     </Link>
                   </td>
                 </tr>

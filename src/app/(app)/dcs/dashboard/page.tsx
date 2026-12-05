@@ -43,7 +43,7 @@ export default async function DcDashboardPage() {
     else if (st === "OUTWARD_CREATED" || st === "PENDING_APPROVAL") outwardCount++;
     else if (st === "MATERIAL_OUT" || st === "DISPATCHED" || st === "APPROVED") materialOutCount++;
     else if (st === "INWARD_PENDING" || st === "AT_VENDOR") inwardPendingCount++;
-    else if (st === "INWARD_RECEIVED" || st === "SECURITY_RETURNED") storePendingCount++;
+    else if (st === "INWARD_RECEIVED" || st === "SECURITY_RETURNED" || st === "PARTIALLY_RECEIVED") storePendingCount++;
     else if (st === "QUALITY_PENDING" || st === "STORE_CONFIRMED" || st === "STORE_VERIFIED") qualityPendingCount++;
     else if (st === "MANAGER_APPROVAL_PENDING" || st === "QUALITY_COMPLETED") managerPendingCount++;
     else if (st === "PAYMENT_APPROVED" || st === "APPROVED_FOR_PAYMENT" || st === "FINAL_APPROVED") paymentPendingCount++;

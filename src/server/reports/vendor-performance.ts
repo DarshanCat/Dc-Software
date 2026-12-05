@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
  */
 const FULLY_RETURNED_ONWARD = [
   "SECURITY_RETURNED",
+  "PARTIALLY_RECEIVED",
   "STORE_VERIFIED",
   "STORE_CONFIRMED",
   "CUSTODIAN_VERIFIED",

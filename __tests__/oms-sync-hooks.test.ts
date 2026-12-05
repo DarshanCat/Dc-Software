@@ -109,18 +109,24 @@ describe("security return -> security-return (both entry points)", () => {
 describe("store verification -> returns (both entry points)", () => {
   it("submitStoreVerification", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
-    expect(await submitStoreVerification("dc-1", { storeReceivedQty: 118 })).toEqual({ ok: true });
+    expect(await submitStoreVerification("dc-1", { storeReceivedQty: 200 })).toEqual({ ok: true, status: "STORE_VERIFIED" });
     expect(emit).toHaveBeenCalledWith("returns", "dc-1");
   });
   it("confirmStoreReceipt", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
-    expect((await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 118 })).ok).toBe(true);
+    expect((await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 200 })).ok).toBe(true);
     expect(emit).toHaveBeenCalledWith("returns", "dc-1");
   });
   it("neither fires for a normal DC", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ status: "SECURITY_RETURNED" }));
-    await submitStoreVerification("dc-1", { storeReceivedQty: 118 });
-    await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 118 });
+    await submitStoreVerification("dc-1", { storeReceivedQty: 200 });
+    await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 200 });
+    expect(emit).not.toHaveBeenCalled();
+  });
+  it("does not fire 'returns' for a partial receipt that doesn't complete the quantity", async () => {
+    db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
+    const res = await submitStoreVerification("dc-1", { storeReceivedQty: 118 });
+    expect(res).toEqual({ ok: true, status: "PARTIALLY_RECEIVED" });
     expect(emit).not.toHaveBeenCalled();
   });
 });

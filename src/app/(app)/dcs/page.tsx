@@ -20,6 +20,7 @@ const STATUS_COLORS: Record<string, string> = {
   DISPATCHED: "bg-indigo-100 text-indigo-800 border-indigo-300",
   AT_VENDOR: "bg-purple-100 text-purple-800 border-purple-300",
   SECURITY_RETURNED: "bg-amber-100 text-amber-900 border-amber-400",
+  PARTIALLY_RECEIVED: "bg-orange-100 text-orange-900 border-orange-400",
   STORE_VERIFIED: "bg-cyan-100 text-cyan-900 border-cyan-400",
   CUSTODIAN_VERIFIED: "bg-sky-100 text-sky-900 border-sky-400",
   QUALITY_COMPLETED: "bg-purple-100 text-purple-900 border-purple-400",
@@ -32,6 +33,7 @@ const STATUS_COLORS: Record<string, string> = {
 const OUT_STATUSES = ["APPROVED", "DISPATCHED", "AT_VENDOR", "OUTWARD_CREATED", "MATERIAL_OUT"];
 const INWARD_STATUSES = [
   "SECURITY_RETURNED",
+  "PARTIALLY_RECEIVED",
   "INWARD_RECEIVED",
   "STORE_VERIFIED",
   "CUSTODIAN_VERIFIED",
@@ -463,6 +465,7 @@ export default async function DcsPage({
               <option value="DISPATCHED">Dispatched</option>
               <option value="AT_VENDOR">At Vendor</option>
               <option value="SECURITY_RETURNED">Security Returned</option>
+              <option value="PARTIALLY_RECEIVED">Partially Received</option>
               <option value="STORE_VERIFIED">Store Verified</option>
               <option value="QUALITY_COMPLETED">Quality Completed</option>
               <option value="CLOSED">Closed</option>
