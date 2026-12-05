@@ -137,6 +137,7 @@ export interface DcForOms {
   supplierNameSnapshot: string | null;
   rmUom: string | null;
   fgUom: string | null;
+  materialCategory?: string | null;
   securityDispatchQuantity: unknown;
   securityDispatchedAt: Date | null;
   dispatchedAt: Date | null;
@@ -160,7 +161,7 @@ export interface IntentForOms {
 
 export const DC_FOR_OMS_SELECT = {
   id: true, dcNumber: true, omsIntentId: true, createdAt: true, dcDate: true, process: { select: { name: true } },
-  supplierNameSnapshot: true, rmUom: true, fgUom: true,
+  supplierNameSnapshot: true, rmUom: true, fgUom: true, materialCategory: true,
   securityDispatchQuantity: true, securityDispatchedAt: true, dispatchedAt: true,
   securityDispatchVehicleNumber: true, vehicleNumber: true,
   actualInwardQty: true, securityFgQuantity: true, inwardDate: true, securityEnteredAt: true, inwardDocumentNo: true,
@@ -200,7 +201,13 @@ export function buildOmsEventBody(
 
   if (type === "vendor-trips") {
     let pieces: PiecesResult;
-    if (dc.securityDispatchQuantity === null || dc.securityDispatchQuantity === undefined) {
+    // A conversion / continuous-casting DC sends raw material (e.g. 1 blank that makes 10 finished pieces), so its
+    // dispatch quantity is not a piece count. OMS sent that many pieces from the gate: report the request's quantity,
+    // as the return side already reports finished pieces.
+    const rawMaterialDc = dc.materialCategory === "CONVERSION" || dc.materialCategory === "CONTINUOUS_CASTING";
+    if (rawMaterialDc && intent && intent.qty > 0) {
+      pieces = { ok: true, pieces: intent.qty };
+    } else if (dc.securityDispatchQuantity === null || dc.securityDispatchQuantity === undefined) {
       pieces = intent && intent.qty > 0 ? { ok: true, pieces: intent.qty } : { ok: false, error: "No dispatch quantity is recorded." };
     } else {
       pieces = toPieces(dc.securityDispatchQuantity, dc.rmUom, "Dispatch quantity");
