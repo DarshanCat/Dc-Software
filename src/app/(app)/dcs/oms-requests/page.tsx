@@ -4,6 +4,7 @@ import { requireUser } from "@/server/session";
 import { hasPermission } from "@/server/authorize";
 import { PERMISSIONS } from "@/config/permissions";
 import { isOmsSyncEnabled } from "@/services/oms-sync.service";
+import { OmsRequestsTable } from "./oms-requests-table";
 
 export const dynamic = "force-dynamic";
 
@@ -42,58 +43,20 @@ export default async function OmsRequestsPage() {
         </div>
       )}
 
-      <div className="rounded-lg border border-slate-200 bg-white shadow-sm" data-testid="oms-pending">
-        <h2 className="border-b border-slate-200 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-          Waiting for a DC ({pending.length})
-        </h2>
-        {pending.length === 0 ? (
-          <p className="p-4 text-sm text-slate-500">No pending requests.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-xs">
-              <thead>
-                <tr className="text-left uppercase tracking-wider text-slate-500">
-                  <th className="px-4 py-2">Work order</th>
-                  <th className="px-4 py-2">Part</th>
-                  <th className="px-4 py-2 text-right">Pieces</th>
-                  <th className="px-4 py-2">Heat</th>
-                  <th className="px-4 py-2">Vendor / process</th>
-                  <th className="px-4 py-2">Receive gate</th>
-                  <th className="px-4 py-2">Planned</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {pending.map((r) => (
-                  <tr key={r.id} className="border-t border-slate-100">
-                    <td className="px-4 py-2 font-mono font-semibold text-slate-900">{r.woNumber}</td>
-                    <td className="px-4 py-2 font-mono">{r.partNumber || "—"}</td>
-                    <td className="px-4 py-2 text-right font-semibold">{r.qty.toLocaleString("en-IN")}</td>
-                    <td className="px-4 py-2 font-mono">{r.heatNumbers.length ? r.heatNumbers.join(", ") : "—"}</td>
-                    <td className="px-4 py-2">
-                      {r.vendorName || <span className="text-slate-400">Stores choose</span>}
-                      {r.processName && <span className="block text-[11px] text-slate-500">{r.processName}</span>}
-                    </td>
-                    <td className="px-4 py-2">{r.targetReturnStage || "—"}</td>
-                    <td className="px-4 py-2 text-slate-500">
-                      {dmy(r.plannedAt || r.createdAt)}
-                      {r.plannedBy && <span className="block text-[11px]">{r.plannedBy}</span>}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right">
-                      <Link
-                        href={`/dcs/new?oms=${r.id}`}
-                        className="inline-block whitespace-nowrap rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                      >
-                        Create DC
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <OmsRequestsTable
+        pending={pending.map((r) => ({
+          id: r.id,
+          woNumber: r.woNumber,
+          partNumber: r.partNumber,
+          qty: r.qty,
+          heatNumbers: r.heatNumbers,
+          vendorName: r.vendorName,
+          processName: r.processName,
+          targetReturnStage: r.targetReturnStage,
+          plannedBy: r.plannedBy,
+          plannedAtLabel: dmy(r.plannedAt || r.createdAt),
+        }))}
+      />
 
       {recent.length > 0 && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 shadow-sm">
