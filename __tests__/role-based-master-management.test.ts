@@ -159,7 +159,7 @@ describe("Role-Based Master Management", () => {
       expect(labels).toContain("Department Master");
       expect(labels).toContain("Pricing Master");
       expect(labels).toContain("Processes");
-      expect(labels).toContain("Job Work Standards");
+      expect(labels).toContain("Job Work Standard Rules");
     });
 
     it("renders Masters navigation section for STORES users", () => {
