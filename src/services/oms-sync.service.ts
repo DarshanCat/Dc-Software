@@ -256,6 +256,20 @@ export function retryDelayMinutes(attempts: number): number {
   return RETRY_MINUTES[Math.min(Math.max(attempts, 1), RETRY_MINUTES.length) - 1];
 }
 
+/**
+ * OMS rejects a `vendor-trips` event when its `dispatched_qty` doesn't match the quantity OMS already has
+ * recorded for that WO's gate-out (e.g. the gate team told OMS directly, or an earlier trip already moved
+ * part of the quantity). OMS's reply names the correct quantity; this pulls it out so the mismatch can be
+ * reconciled with one click instead of by hand each time it happens.
+ */
+export function parseGateQuantityMismatch(lastError: string | null | undefined): number | null {
+  if (!lastError) return null;
+  const match = lastError.match(/but (\d+(?:\.\d+)?) pcs were sent from the gate in OMS/i);
+  if (!match) return null;
+  const qty = Number(match[1]);
+  return Number.isFinite(qty) && qty > 0 ? qty : null;
+}
+
 // ----------------------------------------------------------------------------- outbox
 const UNBUILT = "_unbuilt";
 

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
-import { isOmsSyncEnabled } from "@/services/oms-sync.service";
+import { isOmsSyncEnabled, parseGateQuantityMismatch } from "@/services/oms-sync.service";
 import { RetryOmsSyncButton } from "./retry-oms-sync-button";
+import { ReconcileVendorTripButton } from "./reconcile-vendor-trip-button";
 import { OmsSyncRefreshOnce } from "./oms-sync-refresh";
 
 const LABEL: Record<string, string> = {
@@ -65,18 +66,26 @@ export async function OmsSyncPanel({ dcId, omsIntentId, isAdmin }: { dcId: strin
         <p className="text-xs text-slate-600">Nothing has been sent to OMS for this DC yet.</p>
       ) : (
         <ul className="space-y-1.5 text-xs">
-          {events.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-1">
-              <span className="font-semibold text-slate-800">{LABEL[e.eventType] || e.eventType}</span>
-              <span className="flex items-center gap-2">
-                <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${CHIP[e.status] || ""}`}>{e.status}</span>
-                <span className="text-slate-500">
-                  {e.sentAt ? `sent ${e.sentAt.toLocaleString("en-IN")}` : `${e.attempts} attempt(s)`}
+          {events.map((e) => {
+            const gateQty = e.eventType === "vendor-trips" && e.status === "FAILED" ? parseGateQuantityMismatch(e.lastError) : null;
+            return (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-1">
+                <span className="font-semibold text-slate-800">{LABEL[e.eventType] || e.eventType}</span>
+                <span className="flex items-center gap-2">
+                  <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${CHIP[e.status] || ""}`}>{e.status}</span>
+                  <span className="text-slate-500">
+                    {e.sentAt ? `sent ${e.sentAt.toLocaleString("en-IN")}` : `${e.attempts} attempt(s)`}
+                  </span>
                 </span>
-              </span>
-              {e.lastError && e.status !== "SENT" && <span className="w-full text-[11px] text-red-700">{e.lastError}</span>}
-            </li>
-          ))}
+                {e.lastError && e.status !== "SENT" && <span className="w-full text-[11px] text-red-700">{e.lastError}</span>}
+                {gateQty && isAdmin && enabled && (
+                  <span className="w-full">
+                    <ReconcileVendorTripButton dcId={dcId} eventId={e.id} gateQty={gateQty} />
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {isAdmin && unsent > 0 && enabled && <RetryOmsSyncButton dcId={dcId} />}
