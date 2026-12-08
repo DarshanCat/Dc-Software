@@ -204,7 +204,11 @@ export function buildOmsEventBody(
     // A conversion / continuous-casting DC sends raw material (e.g. 1 blank that makes 10 finished pieces), so its
     // dispatch quantity is not a piece count. OMS sent that many pieces from the gate: report the request's quantity,
     // as the return side already reports finished pieces.
-    const rawMaterialDc = dc.materialCategory === "CONVERSION" || dc.materialCategory === "CONTINUOUS_CASTING";
+    // Detect this from the actual unit (rmUom === "KG"), not just materialCategory - that label has repeatedly been
+    // mis-tagged (e.g. PRODUCTION instead of CONVERSION) while the DC's real pricing unit was still KG, which made
+    // this branch miss and crash the vendor-trips sync with "Dispatch quantity is in KG, not pieces".
+    const rmUomIsWeight = (dc.rmUom || "").trim().toUpperCase() === "KG";
+    const rawMaterialDc = rmUomIsWeight || dc.materialCategory === "CONVERSION" || dc.materialCategory === "CONTINUOUS_CASTING";
     if (rawMaterialDc && intent && intent.qty > 0) {
       pieces = { ok: true, pieces: intent.qty };
     } else if (dc.securityDispatchQuantity === null || dc.securityDispatchQuantity === undefined) {
