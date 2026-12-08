@@ -108,8 +108,13 @@ export function DcActions({
   const [dispatchTransporter, setDispatchTransporter] = useState("");
   const [dispatchRemarks, setDispatchRemarks] = useState("");
 
-  // Security Inward / Return (Security records ONLY physical material received)
-  const [secActualInwardQty, setSecActualInwardQty] = useState(String(dcData.actualInwardQty || dcData.returnFgQuantity || ""));
+  // Security Inward / Return (Security records ONLY physical material received). actualInwardQty on the DC
+  // is the CUMULATIVE total already inward across any earlier partial batches; the input here is always
+  // THIS batch's quantity, defaulting to whatever remains at the vendor.
+  const secExpectedQty = Number(dcData.returnFgQuantity ?? 0);
+  const secAlreadyInward = Number(dcData.actualInwardQty ?? 0);
+  const secRemainingQty = Math.max(secExpectedQty - secAlreadyInward, 0);
+  const [secActualInwardQty, setSecActualInwardQty] = useState(String(secRemainingQty || secExpectedQty || ""));
   const [secInwardDate, setSecInwardDate] = useState(new Date().toISOString().split("T")[0]);
   const [secDocNo, setSecDocNo] = useState("");
   const [secInvoiceNo, setSecInvoiceNo] = useState(dcData.invoiceNumber || "");
@@ -261,10 +266,10 @@ export function DcActions({
           </Button>
         )}
 
-        {/* 5. AT_VENDOR / DISPATCHED -> SECURITY_RETURNED */}
-        {["DISPATCHED", "AT_VENDOR"].includes(status) && permissions.canSecurityReturn && (
+        {/* 5. AT_VENDOR / DISPATCHED / SECURITY_PARTIALLY_RETURNED -> SECURITY_RETURNED (can be partial) */}
+        {["DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED"].includes(status) && permissions.canSecurityReturn && (
           <Button disabled={busy} onClick={() => setModal("SEC_RETURN")} className="bg-amber-600 hover:bg-amber-700 text-white">
-            Security Return Entry
+            {status === "SECURITY_PARTIALLY_RETURNED" ? "Record Remaining Security Inward" : "Security Return Entry"}
           </Button>
         )}
 
@@ -483,18 +488,40 @@ export function DcActions({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-md bg-white rounded-xl shadow-xl p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900">Security Gate Return Entry</h3>
-            <p className="text-xs text-slate-500">Record physical material received at the security gate.</p>
+            <p className="text-xs text-slate-500">Record physical material received at the security gate. Can be entered in multiple batches if the vendor returns it partially.</p>
             <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+              {secExpectedQty > 0 && (
+                <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50 border border-slate-200 p-2 text-[11px]">
+                  <div>
+                    <span className="block text-slate-500">Expected</span>
+                    <span className="font-bold text-blue-900 text-sm">{secExpectedQty} NOS</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500">Already Inward</span>
+                    <span className="font-bold text-slate-900 text-sm">{secAlreadyInward} NOS</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500">Remaining at Vendor</span>
+                    <span className="font-bold text-amber-700 text-sm">{secRemainingQty} NOS</span>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Actual Inward Qty (NOS) *</label>
                 <Input
                   type="number"
                   step="0.001"
                   min="0.001"
+                  max={secRemainingQty > 0 ? secRemainingQty : undefined}
                   value={secActualInwardQty}
                   onChange={(e) => setSecActualInwardQty(e.target.value)}
-                  placeholder="Actual inward quantity received"
+                  placeholder="This batch's inward quantity"
                 />
+                {Number(secActualInwardQty) > 0 && secExpectedQty > 0 && secAlreadyInward + Number(secActualInwardQty) < secExpectedQty - 0.001 && (
+                  <p className="mt-1 text-[11px] text-amber-700 font-semibold">
+                    ⚠ This will leave {(secExpectedQty - secAlreadyInward - Number(secActualInwardQty)).toFixed(3)} NOS still at the vendor.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Inward Date *</label>

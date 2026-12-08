@@ -19,6 +19,7 @@ const STATUS_COLORS: Record<string, string> = {
   APPROVED: "bg-blue-100 text-blue-800 border-blue-300",
   DISPATCHED: "bg-indigo-100 text-indigo-800 border-indigo-300",
   AT_VENDOR: "bg-purple-100 text-purple-800 border-purple-300",
+  SECURITY_PARTIALLY_RETURNED: "bg-violet-100 text-violet-900 border-violet-400",
   SECURITY_RETURNED: "bg-amber-100 text-amber-900 border-amber-400",
   PARTIALLY_RECEIVED: "bg-orange-100 text-orange-900 border-orange-400",
   STORE_VERIFIED: "bg-cyan-100 text-cyan-900 border-cyan-400",
@@ -30,7 +31,7 @@ const STATUS_COLORS: Record<string, string> = {
   CANCELLED: "bg-red-100 text-red-700 border-red-300",
 };
 
-const OUT_STATUSES = ["APPROVED", "DISPATCHED", "AT_VENDOR", "OUTWARD_CREATED", "MATERIAL_OUT"];
+const OUT_STATUSES = ["APPROVED", "DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED", "OUTWARD_CREATED", "MATERIAL_OUT"];
 const INWARD_STATUSES = [
   "SECURITY_RETURNED",
   "PARTIALLY_RECEIVED",

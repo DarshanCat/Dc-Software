@@ -16,6 +16,7 @@ export interface InwardQueueRow {
   rmUom: string | null;
   returnFgQuantity: number | null;
   fgUom: string | null;
+  actualInwardQty: number | null;
   status: string;
 }
 
@@ -105,6 +106,7 @@ export function InwardTable({ dcs }: { dcs: InwardQueueRow[] }) {
                       returnFgQuantity: dc.returnFgQuantity,
                       rmUom: dc.rmUom,
                       fgUom: dc.fgUom,
+                      actualInwardQty: dc.actualInwardQty,
                       vendorName: dc.vendorName ?? undefined,
                     }}
                   />

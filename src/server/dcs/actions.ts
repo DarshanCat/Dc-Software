@@ -681,20 +681,47 @@ export async function submitSecurityReturn(
 
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: dcId } });
   if (!dc) return { ok: false, error: "DC not found." };
-  if (!["DISPATCHED", "AT_VENDOR"].includes(dc.status)) {
-    return { ok: false, error: `DC must be DISPATCHED or AT_VENDOR for Security Return. Current: ${dc.status}` };
+  if (!["DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED"].includes(dc.status)) {
+    return {
+      ok: false,
+      error: `DC must be DISPATCHED, AT_VENDOR, or SECURITY_PARTIALLY_RETURNED for Security Return. Current: ${dc.status}`,
+    };
   }
+
+  // Expected total pieces coming back through the gate for this DC (the work order's FG return quantity).
+  const expectedQty = Number(dc.returnFgQuantity ?? dc.securityDispatchQuantity ?? 0);
+  const alreadyInward = Number(dc.actualInwardQty ?? 0);
+  const cumulativeQty = alreadyInward + input.actualInwardQty;
+
+  if (expectedQty > 0 && cumulativeQty - expectedQty > 0.001) {
+    const remaining = Math.max(expectedQty - alreadyInward, 0);
+    return {
+      ok: false,
+      error: `Actual Inward Qty (${input.actualInwardQty}) exceeds the remaining expected quantity (${remaining.toFixed(3)}). Already inward ${alreadyInward} of an expected ${expectedQty}.`,
+    };
+  }
+
+  const isFirstBatch = dc.status === "DISPATCHED" || dc.status === "AT_VENDOR";
+  const isFullyReturned = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
+  const newStatus: DcStatus = isFullyReturned ? "SECURITY_RETURNED" : "SECURITY_PARTIALLY_RETURNED";
+  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
 
   const now = new Date();
   const inwardDate = input.inwardDate ? new Date(input.inwardDate) : now;
+
+  const reason = isFullyReturned
+    ? alreadyInward > 0
+      ? `Security Inward completed (Batch: ${input.actualInwardQty}, Total Inward: ${cumulativeQty})`
+      : `Security Inward recorded (Actual Inward: ${input.actualInwardQty})`
+    : `Partial Security Inward recorded (Batch: ${input.actualInwardQty}, Total Inward So Far: ${cumulativeQty} of expected ${expectedQty}, Remaining at vendor: ${remainingAfter})`;
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
       where: { id: dcId },
       data: {
-        status: "SECURITY_RETURNED",
-        actualInwardQty: new Prisma.Decimal(input.actualInwardQty),
-        securityFgQuantity: new Prisma.Decimal(input.actualInwardQty),
+        status: newStatus,
+        actualInwardQty: new Prisma.Decimal(cumulativeQty),
+        securityFgQuantity: new Prisma.Decimal(cumulativeQty),
         inwardDate,
         inwardDocumentNo: input.inwardDocumentNo || null,
         invoiceNumber: input.invoiceNumber || dc.invoiceNumber,
@@ -711,9 +738,9 @@ export async function submitSecurityReturn(
       data: {
         dcId,
         fromStatus: dc.status,
-        toStatus: "SECURITY_RETURNED",
+        toStatus: newStatus,
         changedBy: user!.id,
-        reason: `Security Inward recorded (Actual Inward: ${input.actualInwardQty})`,
+        reason,
       },
     }),
   ]);
@@ -724,10 +751,12 @@ export async function submitSecurityReturn(
     module: "DeliveryChallan",
     entityType: "DeliveryChallan",
     entityId: dcId,
-    reason: `Security Inward recorded (Actual Inward Qty: ${input.actualInwardQty})`,
+    reason,
   });
 
-  if (dc.omsIntentId) await emitOmsEvent("security-return", dcId);
+  // OMS's security-return step only records a one-time AT_VENDOR -> SECURITY_IN transition (informational,
+  // no stock movement) - only send it on the first batch, not on every partial top-up.
+  if (dc.omsIntentId && isFirstBatch) await emitOmsEvent("security-return", dcId);
 
   await revalidateSecurityPaths(dcId);
   return { ok: true };
@@ -904,7 +933,9 @@ export async function submitStoreVerification(
     reason: `Store confirmed quantity ${input.storeReceivedQty} (total received ${cumulativeQty})`,
   });
 
-  if (dc.omsIntentId && newStatus === "STORE_VERIFIED") await emitOmsEvent("returns", dcId);
+  // OMS's returns endpoint allows one event per verification (partial or final); report THIS batch's own
+  // count, not the cumulative total, so OMS can track remaining-at-vendor itself as each batch lands.
+  if (dc.omsIntentId) await emitOmsEvent("returns", dcId, { good_qty: input.storeReceivedQty });
 
   revalidatePath(`/dcs/${dcId}`);
   revalidatePath("/dcs");

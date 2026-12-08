@@ -142,6 +142,10 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
         nextActionPrompt = "Property dispatched / with custodian. Security Gate Inward required upon return.";
         responsibleRoleText = "Security Gate";
         break;
+      case "SECURITY_PARTIALLY_RETURNED":
+        nextActionPrompt = "Security has recorded a partial gate inward. Record the remaining quantity when it arrives from the vendor.";
+        responsibleRoleText = "Security Gate";
+        break;
       case "SECURITY_RETURNED":
       case "INWARD_RECEIVED":
         nextActionPrompt = "Gate Inward completed. Destination Department / Custodian return verification required.";
@@ -188,6 +192,10 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
       case "AT_VENDOR":
       case "INWARD_PENDING":
         nextActionPrompt = "Material at Supplier. Record Physical Inward Receipt when material arrives back.";
+        responsibleRoleText = "Security Gate";
+        break;
+      case "SECURITY_PARTIALLY_RETURNED":
+        nextActionPrompt = "Security has recorded a partial gate inward. Record the remaining quantity when it arrives from the vendor — Store verification unlocks once the full quantity is inward.";
         responsibleRoleText = "Security Gate";
         break;
       case "INWARD_RECEIVED":

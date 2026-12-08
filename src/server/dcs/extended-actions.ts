@@ -577,6 +577,7 @@ export async function deleteTestDc(dcId: string) {
   const operationalStatuses = [
     "DISPATCHED",
     "AT_VENDOR",
+    "SECURITY_PARTIALLY_RETURNED",
     "SECURITY_RETURNED",
     "INWARD_RECEIVED",
     "STORE_VERIFIED",
