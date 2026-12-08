@@ -189,7 +189,6 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
                       type="number"
                       step="0.001"
                       min="0.001"
-                      max={remainingQty > 0 ? remainingQty : undefined}
                       required
                       value={actualInwardQty}
                       onChange={(e) => setActualInwardQty(e.target.value === "" ? "" : Number(e.target.value))}

@@ -145,6 +145,7 @@ export const SECURITY_NAVIGATION: NavSection[] = [
     label: "SECURITY OPERATIONS",
     items: [
       { label: "Security Dashboard", href: "/security/dashboard" },
+      { label: "All DCs", href: "/dcs" },
       { label: "Inward DC", href: "/dcs/inward" },
       { label: "Gate Dispatch (Outgoing)", href: "/security/dispatch" },
       { label: "Gate Inward (Return)", href: "/security/material-inward" },
@@ -159,6 +160,7 @@ export const STORES_NAVIGATION: NavSection[] = [
     label: "STORE OPERATIONS",
     items: [
       { label: "Store Dashboard", href: "/stores/dashboard" },
+      { label: "All DCs", href: "/dcs" },
       { label: "Create DC", href: "/dcs/new" },
       { label: "OMS Vendor Requests", href: "/dcs/oms-requests" },
       { label: "Store Receipt", href: "/dcs/store-receipt" },
@@ -272,6 +274,7 @@ export const QUALITY_NAVIGATION: NavSection[] = [
     label: "QUALITY OPERATIONS",
     items: [
       { label: "Quality Inspection", href: "/dcs/quality" },
+      { label: "All DCs", href: "/dcs" },
       { label: "Pending Inspection", href: "/dcs?status=STORE_VERIFIED" },
       { label: "Completed Inspection", href: "/dcs?status=QUALITY_COMPLETED" },
     ],
