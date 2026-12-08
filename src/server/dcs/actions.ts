@@ -195,6 +195,9 @@ export async function createDc(input: CreateDcInput): Promise<ActionResult> {
         pricingQuantitySnapshot: pricingQty > 0 ? new Prisma.Decimal(pricingQty) : null,
         pricingSnapshot: expectedAmount > 0 ? new Prisma.Decimal(expectedAmount) : null,
         rmUom: resolvedPricingUom,
+        // FG always returns in pieces regardless of how the outward RM is priced/measured (which can be
+        // per-KG for a conversion/raw-material DC) - fgUom must never inherit the RM/pricing unit.
+        fgUom: "NOS",
         vendorId: data.vendorId || null,
         supplierNameSnapshot: vendor ? vendor.vendorName : null,
         supplierAddressSnapshot: vendor ? (formatVendorFullAddress(vendor) || null) : null,
