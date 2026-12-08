@@ -636,7 +636,6 @@ export function DcActions({
                   type="number"
                   step="0.001"
                   min="0.001"
-                  max={storeRemainingQty > 0 ? storeRemainingQty : undefined}
                   value={storeReceivedQtyInput}
                   onChange={(e) => setStoreReceivedQtyInput(e.target.value)}
                 />

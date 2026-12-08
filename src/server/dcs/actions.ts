@@ -696,13 +696,8 @@ export async function submitSecurityReturn(
   const alreadyInward = Number(dc.actualInwardQty ?? 0);
   const cumulativeQty = alreadyInward + input.actualInwardQty;
 
-  if (expectedQty > 0 && cumulativeQty - expectedQty > 0.001) {
-    const remaining = Math.max(expectedQty - alreadyInward, 0);
-    return {
-      ok: false,
-      error: `Actual Inward Qty (${input.actualInwardQty}) exceeds the remaining expected quantity (${remaining.toFixed(3)}). Already inward ${alreadyInward} of an expected ${expectedQty}.`,
-    };
-  }
+  // Vendors may legitimately return more pieces than expected (e.g. extra good pieces included) - accept the
+  // actual gate count as-is rather than blocking the entry; the DC closes out at whatever was really received.
 
   const isFirstBatch = dc.status === "DISPATCHED" || dc.status === "AT_VENDOR";
   const isFullyReturned = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
@@ -879,13 +874,8 @@ export async function submitStoreVerification(
   const alreadyReceived = Number(dc.storeReceivedQty ?? 0);
   const cumulativeQty = alreadyReceived + input.storeReceivedQty;
 
-  if (expectedQty > 0 && cumulativeQty - expectedQty > 0.001) {
-    const remaining = Math.max(expectedQty - alreadyReceived, 0);
-    return {
-      ok: false,
-      error: `Store Received Qty (${input.storeReceivedQty}) exceeds the remaining expected quantity (${remaining.toFixed(3)}). Already received ${alreadyReceived} of an expected ${expectedQty}.`,
-    };
-  }
+  // Vendors may legitimately return more pieces than expected (e.g. extra good pieces included) - accept the
+  // actual count as-is rather than blocking the entry; the DC closes out at whatever was really received.
 
   const isFullyReceived = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
   const newStatus: DcStatus = isFullyReceived || input.finalReceipt ? "STORE_VERIFIED" : "PARTIALLY_RECEIVED";
