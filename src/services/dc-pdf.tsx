@@ -67,6 +67,42 @@ function getTextWidth(text: string, font: PDFFont, size: number): number {
   }
 }
 
+// Common punctuation from copy-pasted text (Word, WhatsApp, etc.) that the standard PDF fonts
+// can't encode but has an obvious ASCII equivalent - map it before falling back to "?".
+const PDF_UNICODE_REPLACEMENTS: Record<string, string> = {
+  "‘": "'", "’": "'", "‚": "'", "‛": "'",
+  "“": '"', "”": '"', "„": '"', "‟": '"',
+  "–": "-", "—": "-", "−": "-",
+  "…": "...", "•": "-", " ": " ",
+  "₹": "Rs.",
+};
+
+/**
+ * Replaces any character a PDF standard font cannot encode (smart quotes, em-dashes, rupee sign,
+ * emoji, non-Latin scripts, etc.) with a safe equivalent or "?", so a free-text field (remarks,
+ * address, vendor name) typed with such characters can never crash drawText mid-render - which in
+ * production surfaced as a blank PDF (an unhandled render error became an empty response).
+ */
+function sanitizeForPdf(text: string, font: PDFFont): string {
+  let out = "";
+  for (const ch of text) {
+    const mapped = PDF_UNICODE_REPLACEMENTS[ch] ?? ch;
+    for (const c of mapped) {
+      if (c.charCodeAt(0) <= 0x7f) {
+        out += c;
+        continue;
+      }
+      try {
+        font.widthOfTextAtSize(c, 10);
+        out += c;
+      } catch {
+        out += "?";
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Robust cell text wrapping algorithm.
  * Handles normal text, spaces, commas, hyphens, slashes, numbers,
@@ -81,7 +117,8 @@ export function wrapCellText(
   if (!text) return [];
   if (maxWidth <= 0) return [];
 
-  const paragraphs = text.split(/\r?\n/);
+  const safeText = sanitizeForPdf(text, font);
+  const paragraphs = safeText.split(/\r?\n/);
   const resultLines: string[] = [];
 
   for (const para of paragraphs) {
