@@ -15,6 +15,7 @@ interface SecurityInwardFormProps {
     returnFgQuantity?: number | string | null;
     rmUom?: string | null;
     fgUom?: string | null;
+    actualInwardQty?: number | string | null;
     vendorName?: string;
   };
   onSuccess?: () => void;
@@ -29,10 +30,14 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
 
   const todayStr = new Date().toISOString().split("T")[0];
 
+  // actualInwardQty on the DC is the CUMULATIVE total already inward across any earlier partial batches;
+  // this form always submits THIS batch's own quantity, defaulting to whatever remains at the vendor.
+  const expectedQty = dc.returnFgQuantity != null ? Number(dc.returnFgQuantity) : 0;
+  const alreadyInward = dc.actualInwardQty != null ? Number(dc.actualInwardQty) : 0;
+  const remainingQty = Math.max(expectedQty - alreadyInward, 0);
+
   const [inwardDate, setInwardDate] = useState(todayStr);
-  const [actualInwardQty, setActualInwardQty] = useState<number | "">(
-    dc.returnFgQuantity != null ? Number(dc.returnFgQuantity) : 0,
-  );
+  const [actualInwardQty, setActualInwardQty] = useState<number | "">(remainingQty || expectedQty || 0);
   const [inwardDocNo, setInwardDocNo] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
@@ -141,7 +146,11 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
             {success ? (
               <div className="rounded-md bg-emerald-50 p-4 text-center text-xs font-bold text-emerald-900 border border-emerald-300 space-y-1">
                 <p className="text-sm font-extrabold text-emerald-950">✓ Material Return Recorded Successfully!</p>
-                <p className="text-slate-600">Status updated to SECURITY_RETURNED. Forwarding to Stores...</p>
+                <p className="text-slate-600">
+                  {expectedQty > 0 && alreadyInward + (actualInwardQty === "" ? 0 : Number(actualInwardQty)) < expectedQty - 0.001
+                    ? "Partial inward recorded. The DC stays open for the remaining quantity."
+                    : "Status updated to SECURITY_RETURNED. Forwarding to Stores..."}
+                </p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -156,13 +165,31 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
                   </div>
                 </div>
 
+                {expectedQty > 0 && (
+                  <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2 rounded border border-slate-200">
+                    <div>
+                      <span className="block text-slate-500">Expected</span>
+                      <span className="font-mono font-bold text-blue-900">{expectedQty} NOS</span>
+                    </div>
+                    <div>
+                      <span className="block text-slate-500">Already Inward</span>
+                      <span className="font-mono font-bold text-slate-900">{alreadyInward} NOS</span>
+                    </div>
+                    <div>
+                      <span className="block text-slate-500">Remaining at Vendor</span>
+                      <span className="font-mono font-bold text-amber-700">{remainingQty} NOS</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Actual Inward Qty (NOS) *</label>
+                    <label className="block font-semibold text-slate-700 mb-1">This Batch&apos;s Inward Qty (NOS) *</label>
                     <input
                       type="number"
                       step="0.001"
                       min="0.001"
+                      max={remainingQty > 0 ? remainingQty : undefined}
                       required
                       value={actualInwardQty}
                       onChange={(e) => setActualInwardQty(e.target.value === "" ? "" : Number(e.target.value))}

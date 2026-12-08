@@ -33,7 +33,7 @@ export async function getSecurityDispatchQueue(roleKey: string = "SECURITY") {
  */
 export async function getSecurityReturnQueue(roleKey: string = "SECURITY") {
   const dcs = await prisma.deliveryChallan.findMany({
-    where: { status: { in: ["DISPATCHED", "AT_VENDOR"] } },
+    where: { status: { in: ["DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED"] } },
     include: { vendor: { select: { vendorName: true } }, process: { select: { name: true } } },
     orderBy: { updatedAt: "desc" },
   });

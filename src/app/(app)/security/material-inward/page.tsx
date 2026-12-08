@@ -30,6 +30,7 @@ export default async function SecurityMaterialInwardPage() {
           rmUom: dc.rmUom ?? null,
           returnFgQuantity: dc.returnFgQuantity != null ? Number(dc.returnFgQuantity) : null,
           fgUom: dc.fgUom ?? null,
+          actualInwardQty: dc.actualInwardQty != null ? Number(dc.actualInwardQty) : null,
           status: dc.status,
         }))}
       />

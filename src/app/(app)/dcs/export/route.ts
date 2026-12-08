@@ -11,7 +11,7 @@ import { sanitizeCsvCell } from "@/lib/csv";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const OUT_STATUSES = ["APPROVED", "DISPATCHED", "AT_VENDOR", "OUTWARD_CREATED", "MATERIAL_OUT"];
+const OUT_STATUSES = ["APPROVED", "DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED", "OUTWARD_CREATED", "MATERIAL_OUT"];
 const INWARD_STATUSES = [
   "SECURITY_RETURNED",
   "PARTIALLY_RECEIVED",

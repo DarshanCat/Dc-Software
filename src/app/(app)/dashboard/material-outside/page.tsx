@@ -8,7 +8,7 @@ import type { DcStatus } from "@prisma/client";
 export const dynamic = "force-dynamic";
 
 const DISPATCHED_ONWARD: DcStatus[] = [
-  "DISPATCHED", "AT_VENDOR", "PARTIALLY_RETURNED", "MATERIAL_RETURNED",
+  "DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED", "PARTIALLY_RETURNED", "MATERIAL_RETURNED",
   "SCRAP_PENDING", "RECONCILIATION", "RECONCILED",
 ];
 

@@ -273,16 +273,26 @@ export function parseGateQuantityMismatch(lastError: string | null | undefined):
 // ----------------------------------------------------------------------------- outbox
 const UNBUILT = "_unbuilt";
 
-/** Write one event for a DC (only if the DC came from an OMS request). Returns null when there is nothing to send. */
-export async function enqueueOmsEvent(type: OmsEventType, dcId: string): Promise<{ id: string; omsIntentId: string } | null> {
+/**
+ * Write one event for a DC (only if the DC came from an OMS request). Returns null when there is nothing to send.
+ * `overrides` replaces fields in the built payload — used when the DC's own current field is a running total
+ * (e.g. cumulative storeReceivedQty across partial batches) but OMS wants THIS event's own quantity, per the
+ * integration contract's "partial returns allowed (one event per verification)".
+ */
+export async function enqueueOmsEvent(
+  type: OmsEventType,
+  dcId: string,
+  overrides?: Record<string, unknown>,
+): Promise<{ id: string; omsIntentId: string } | null> {
   const dc = await prisma.deliveryChallan.findUnique({ where: { id: dcId }, select: DC_FOR_OMS_SELECT });
   if (!dc || !dc.omsIntentId) return null;
   const intentRow = await prisma.omsWoIntent.findUnique({ where: { omsIntentId: dc.omsIntentId }, select: { qty: true, vendorName: true, processName: true } });
   const id = randomUUID();
   const built = buildOmsEventBody(type, dc as unknown as DcForOms, intentRow, id);
+  const body = built.ok && overrides ? { ...built.body, ...overrides } : built.ok ? built.body : null;
   await prisma.omsIntegrationEvent.create({
     data: built.ok
-      ? { id, eventType: type, dcId: dc.id, omsIntentId: dc.omsIntentId, payload: built.body as Prisma.InputJsonValue, status: "PENDING" }
+      ? { id, eventType: type, dcId: dc.id, omsIntentId: dc.omsIntentId, payload: body as Prisma.InputJsonValue, status: "PENDING" }
       : { id, eventType: type, dcId: dc.id, omsIntentId: dc.omsIntentId, payload: { [UNBUILT]: true } as Prisma.InputJsonValue, status: "FAILED", attempts: 1, lastError: built.error },
   });
   return { id, omsIntentId: dc.omsIntentId };
@@ -394,10 +404,10 @@ async function runAfterResponse(fn: () => Promise<unknown>): Promise<void> {
  * The one call the DC actions make, AFTER their own success path. Never throws, does nothing unless
  * OMS_SYNC_ENABLED and the DC came from an OMS request.
  */
-export async function emitOmsEvent(type: OmsEventType, dcId: string): Promise<void> {
+export async function emitOmsEvent(type: OmsEventType, dcId: string, overrides?: Record<string, unknown>): Promise<void> {
   try {
     if (!isOmsSyncEnabled()) return;
-    const queued = await enqueueOmsEvent(type, dcId);
+    const queued = await enqueueOmsEvent(type, dcId, overrides);
     if (!queued) return;
     await runAfterResponse(() => flushOmsEvents({ omsIntentId: queued.omsIntentId }));
   } catch (e) {

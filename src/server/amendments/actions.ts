@@ -13,7 +13,7 @@ import { Prisma } from "@prisma/client";
 export type ActionResult = { ok: true; id: string } | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 const AMENDABLE_STATUSES = [
-  "APPROVED", "DISPATCHED", "AT_VENDOR", "PARTIALLY_RETURNED", "MATERIAL_RETURNED", "SCRAP_PENDING",
+  "APPROVED", "DISPATCHED", "AT_VENDOR", "SECURITY_PARTIALLY_RETURNED", "PARTIALLY_RETURNED", "MATERIAL_RETURNED", "SCRAP_PENDING",
 ];
 
 export async function requestAmendment(input: RequestAmendmentInput): Promise<ActionResult> {
