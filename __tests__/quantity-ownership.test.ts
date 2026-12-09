@@ -11,6 +11,7 @@ vi.mock("@/lib/db", () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    dcReceiptBatch: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
     statusHistory: {
       create: vi.fn(),
     },

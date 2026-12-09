@@ -55,6 +55,8 @@ export const securityReturnSchema = z.object({
   vehicleNumber: optionalText("Vehicle number is invalid.", 50),
   transporter: optionalText("Transporter is invalid.", 120),
   remarks: optionalText("Remarks are invalid."),
+  moreToCome: z.boolean().optional(),
+  finalReceipt: z.boolean().optional(),
 });
 
 export const storeVerificationSchema = z.object({
@@ -64,6 +66,7 @@ export const storeVerificationSchema = z.object({
   storeBoringWeight: optionalFiniteNumber("Store Boring Weight must be a valid number."),
   storeRemarks: optionalText("Store remarks are invalid."),
   finalReceipt: z.boolean().optional(),
+  moreToCome: z.boolean().optional(),
 });
 
 export const custodianVerificationSchema = z.object({
@@ -115,6 +118,7 @@ export const storeReceiptConfirmSchema = z.object({
   storeBoringWeight: optionalFiniteNumber("Store Boring Weight must be a valid number."),
   storeRemarks: optionalText("Store remarks are invalid."),
   finalReceipt: z.boolean().optional(),
+  moreToCome: z.boolean().optional(),
 });
 
 export const qualityInspectionSchema = z.object({

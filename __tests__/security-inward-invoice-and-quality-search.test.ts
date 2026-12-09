@@ -46,6 +46,7 @@ vi.mock("@/lib/db", () => ({
         return Promise.resolve(list);
       }),
     },
+    dcReceiptBatch: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
     statusHistory: {
       create: vi.fn().mockResolvedValue({ id: "sh-1" }),
     },

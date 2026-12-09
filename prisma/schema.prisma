@@ -503,6 +503,7 @@ model DeliveryChallan {
   exceptions         Exception[]
   amendments         DcAmendment[]
   statusHistory      StatusHistory[]
+  receiptBatches     DcReceiptBatch[]
   // OMS vendor-dispatch sync: set only on a DC created from an OMS request (docs: dc-oms-integration-contract).
   omsIntentId        String?
   // v2: the OMS MRB fills Quality automatically; SCM approves in OMS before the DC moves on.
@@ -893,6 +894,31 @@ model StatusHistory {
   createdAt  DateTime @default(now())
 
   @@index([dcId])
+}
+
+// One row per physical receipt batch at the gate (SECURITY) or in Stores (STORE), so a DC received in several
+// truckloads keeps a full history instead of only the cumulative total on the DC itself.
+model DcReceiptBatch {
+  id            String   @id @default(uuid())
+  dcId          String
+  dc            DeliveryChallan @relation(fields: [dcId], references: [id], onDelete: Cascade)
+  stage         String   // SECURITY | STORE
+  batchNo       Int
+  quantity      Decimal  @db.Decimal(12, 3)
+  cumulativeQty Decimal  @db.Decimal(12, 3)
+  expectedQty   Decimal? @db.Decimal(12, 3)
+  isPartial     Boolean  @default(false)
+  statusAfter   String
+  receivedDate  DateTime?
+  vehicleNumber String?
+  transporter   String?
+  documentNo    String?
+  invoiceNumber String?
+  remarks       String?
+  recordedBy    String?
+  createdAt     DateTime @default(now())
+
+  @@index([dcId, stage])
 }
 
 // ---------------------- SETTINGS & NUMBERING ----------------------

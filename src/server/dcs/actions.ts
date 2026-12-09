@@ -8,6 +8,8 @@ import { PERMISSIONS } from "@/config/permissions";
 import { writeAudit } from "@/server/audit";
 import { nextNumber, fiscalYearOf } from "@/services/number-sequence.service";
 import { generateQrToken } from "@/services/dispatch.service";
+import { decideReceiptOutcome } from "@/lib/receipt-outcome";
+import { receiptBatchData } from "@/server/dcs/receipt-batches";
 import { Prisma, DcStatus } from "@prisma/client";
 import { z } from "zod";
 import { notifyUsersWithPermission, createNotification } from "@/server/notifications/service";
@@ -652,6 +654,10 @@ export async function submitSecurityReturn(
     vehicleNumber?: string;
     transporter?: string;
     remarks?: string;
+    /** More material is still to come from the vendor: record this as a partial batch even if the expected quantity is unknown. */
+    moreToCome?: boolean;
+    /** Nothing more is coming: close the gate return as it is, even if short. */
+    finalReceipt?: boolean;
     storeGatingWeight?: any;
     storeBoringWeight?: any;
     goodQty?: any;
@@ -700,9 +706,11 @@ export async function submitSecurityReturn(
   // actual gate count as-is rather than blocking the entry; the DC closes out at whatever was really received.
 
   const isFirstBatch = dc.status === "DISPATCHED" || dc.status === "AT_VENDOR";
-  const isFullyReturned = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
+  const outcome = decideReceiptOutcome({ expected: expectedQty, cumulative: cumulativeQty, moreToCome: input.moreToCome, finalReceipt: input.finalReceipt });
+  const isFullyReturned = !outcome.isPartial;
   const newStatus: DcStatus = isFullyReturned ? "SECURITY_RETURNED" : "SECURITY_PARTIALLY_RETURNED";
-  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
+  const remainingAfter = outcome.remaining;
+  const batchCount = await prisma.dcReceiptBatch.count({ where: { dcId, stage: "SECURITY" } });
 
   const now = new Date();
   const inwardDate = input.inwardDate ? new Date(input.inwardDate) : now;
@@ -711,7 +719,7 @@ export async function submitSecurityReturn(
     ? alreadyInward > 0
       ? `Security Inward completed (Batch: ${input.actualInwardQty}, Total Inward: ${cumulativeQty})`
       : `Security Inward recorded (Actual Inward: ${input.actualInwardQty})`
-    : `Partial Security Inward recorded (Batch: ${input.actualInwardQty}, Total Inward So Far: ${cumulativeQty} of expected ${expectedQty}, Remaining at vendor: ${remainingAfter})`;
+    : `Partial Security Inward recorded (Batch: ${input.actualInwardQty}, Total Inward So Far: ${cumulativeQty}${expectedQty > 0 ? ` of expected ${expectedQty}, Remaining at vendor: ${remainingAfter}` : ", more material still to come"})`;
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
@@ -740,6 +748,14 @@ export async function submitSecurityReturn(
         changedBy: user!.id,
         reason,
       },
+    }),
+    prisma.dcReceiptBatch.create({
+      data: receiptBatchData({
+        dcId, stage: "SECURITY", existingCount: batchCount, quantity: input.actualInwardQty, cumulativeQty, expectedQty,
+        isPartial: !isFullyReturned, statusAfter: newStatus, receivedDate: inwardDate,
+        vehicleNumber: input.vehicleNumber, transporter: input.transporter, documentNo: input.inwardDocumentNo,
+        invoiceNumber: input.invoiceNumber || dc.invoiceNumber, remarks: input.remarks, recordedBy: user!.id,
+      }),
     }),
   ]);
 
@@ -835,6 +851,8 @@ export async function submitStoreVerification(
     storeBoringWeight?: number;
     storeRemarks?: string;
     finalReceipt?: boolean;
+    /** More material is still to come: record this as a partial batch even if the expected quantity is unknown to Stores. */
+    moreToCome?: boolean;
     goodQty?: any;
     rejectionQty?: any;
     scrapQty?: any;
@@ -877,9 +895,11 @@ export async function submitStoreVerification(
   // Vendors may legitimately return more pieces than expected (e.g. extra good pieces included) - accept the
   // actual count as-is rather than blocking the entry; the DC closes out at whatever was really received.
 
-  const isFullyReceived = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
-  const newStatus: DcStatus = isFullyReceived || input.finalReceipt ? "STORE_VERIFIED" : "PARTIALLY_RECEIVED";
-  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
+  const outcome = decideReceiptOutcome({ expected: expectedQty, cumulative: cumulativeQty, moreToCome: input.moreToCome, finalReceipt: input.finalReceipt });
+  const isFullyReceived = outcome.reason === "complete" || outcome.reason === "unknown-expected";
+  const newStatus: DcStatus = outcome.isPartial ? "PARTIALLY_RECEIVED" : "STORE_VERIFIED";
+  const remainingAfter = outcome.remaining;
+  const batchCount = await prisma.dcReceiptBatch.count({ where: { dcId, stage: "STORE" } });
 
   const now = new Date();
   const storeDate = input.storeReceivedDate ? new Date(input.storeReceivedDate) : now;
@@ -889,7 +909,7 @@ export async function submitStoreVerification(
       ? isFullyReceived
         ? `Store Verification completed (Received Qty: ${input.storeReceivedQty}, Total Received: ${cumulativeQty})`
         : `Store Verification accepted as final despite shortfall (Received Qty: ${input.storeReceivedQty}, Total Received: ${cumulativeQty} of expected ${expectedQty})`
-      : `Partial Store Receipt recorded (Received Qty: ${input.storeReceivedQty}, Total Received So Far: ${cumulativeQty} of expected ${expectedQty}, Remaining: ${remainingAfter})`;
+      : `Partial Store Receipt recorded (Received Qty: ${input.storeReceivedQty}, Total Received So Far: ${cumulativeQty}${expectedQty > 0 ? ` of expected ${expectedQty}, Remaining: ${remainingAfter}` : ", more material still to come"})`;
 
   await prisma.$transaction([
     prisma.deliveryChallan.update({
@@ -914,6 +934,12 @@ export async function submitStoreVerification(
         changedBy: user!.id,
         reason,
       },
+    }),
+    prisma.dcReceiptBatch.create({
+      data: receiptBatchData({
+        dcId, stage: "STORE", existingCount: batchCount, quantity: input.storeReceivedQty, cumulativeQty, expectedQty,
+        isPartial: outcome.isPartial, statusAfter: newStatus, receivedDate: storeDate, remarks: input.storeRemarks, recordedBy: user!.id,
+      }),
     }),
   ]);
 

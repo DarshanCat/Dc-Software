@@ -1,5 +1,7 @@
 "use server";
 
+import { decideReceiptOutcome } from "@/lib/receipt-outcome";
+import { receiptBatchData } from "@/server/dcs/receipt-batches";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/server/session";
@@ -698,6 +700,14 @@ export async function recordInwardReceipt(input: RecordInwardReceiptInput) {
         reason: `Physical Inward Receipt recorded (Actual Inward: ${input.actualInwardQty})`,
       },
     }),
+    prisma.dcReceiptBatch.create({
+      data: receiptBatchData({
+        dcId: input.dcId, stage: "SECURITY", existingCount: await prisma.dcReceiptBatch.count({ where: { dcId: input.dcId, stage: "SECURITY" } }),
+        quantity: input.actualInwardQty, cumulativeQty: input.actualInwardQty, expectedQty: Number(dc.returnFgQuantity ?? 0),
+        isPartial: false, statusAfter: "SECURITY_RETURNED", receivedDate: inwardDate, documentNo: input.inwardDocumentNo,
+        invoiceNumber: input.invoiceNumber || dc.invoiceNumber, remarks: input.remarks, recordedBy: user!.id,
+      }),
+    }),
   ]);
 
   await writeAudit(prisma, {
@@ -738,6 +748,7 @@ export interface ConfirmStoreReceiptInput {
   storeBoringWeight?: number;
   storeRemarks?: string;
   finalReceipt?: boolean;
+  moreToCome?: boolean;
 }
 
 export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
@@ -771,9 +782,11 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
     };
   }
 
-  const isFullyReceived = expectedQty <= 0 || cumulativeQty >= expectedQty - 0.001;
-  const newStatus: DcStatus = isFullyReceived || input.finalReceipt ? "STORE_VERIFIED" : "PARTIALLY_RECEIVED";
-  const remainingAfter = Math.max(expectedQty - cumulativeQty, 0);
+  const outcome = decideReceiptOutcome({ expected: expectedQty, cumulative: cumulativeQty, moreToCome: input.moreToCome, finalReceipt: input.finalReceipt });
+  const isFullyReceived = outcome.reason === "complete" || outcome.reason === "unknown-expected";
+  const newStatus: DcStatus = outcome.isPartial ? "PARTIALLY_RECEIVED" : "STORE_VERIFIED";
+  const remainingAfter = outcome.remaining;
+  const batchCount = await prisma.dcReceiptBatch.count({ where: { dcId: input.dcId, stage: "STORE" } });
 
   const now = new Date();
   const recDate = input.storeReceivedDate ? new Date(input.storeReceivedDate) : now;
@@ -810,6 +823,12 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
         reason,
       },
     }),
+    prisma.dcReceiptBatch.create({
+      data: receiptBatchData({
+        dcId: input.dcId, stage: "STORE", existingCount: batchCount, quantity: input.storeReceivedQty, cumulativeQty, expectedQty,
+        isPartial: outcome.isPartial, statusAfter: newStatus, receivedDate: recDate, remarks: input.storeRemarks, recordedBy: user!.id,
+      }),
+    }),
   ]);
 
   await writeAudit(prisma, {
@@ -837,7 +856,9 @@ export async function confirmStoreReceipt(input: ConfirmStoreReceiptInput) {
     }
   );
 
-  if (dc.omsIntentId && newStatus === "STORE_VERIFIED") await emitOmsEvent("returns", input.dcId);
+  // OMS accepts one 'returns' event per verification (partial or final) and tracks what is still at the vendor itself,
+  // so every batch is reported with its OWN count (never the running total, which would count earlier batches twice).
+  if (dc.omsIntentId) await emitOmsEvent("returns", input.dcId, { good_qty: input.storeReceivedQty });
 
   revalidatePath(`/dcs/${input.dcId}`);
   revalidatePath("/dcs");

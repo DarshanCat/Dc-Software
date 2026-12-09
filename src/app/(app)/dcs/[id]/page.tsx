@@ -116,6 +116,22 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
     : [];
   const auditUserMap = new Map(auditUsers.map((u) => [u.id, u.name || u.email]));
 
+  // Per-batch receipt history. Each role sees only its own side so Security's and Stores' counts stay independent.
+  const viewerRoles = user?.roleKeys || [];
+  const batchStages: string[] | null = viewerRoles.includes("VENDOR")
+    ? null
+    : viewerRoles.includes("SECURITY") && !viewerRoles.some((r) => ["ADMIN", "STORES"].includes(r))
+      ? ["SECURITY"]
+      : ["SECURITY", "STORE"];
+  const receiptBatches = batchStages
+    ? await prisma.dcReceiptBatch.findMany({ where: { dcId: dcRaw.id, stage: { in: batchStages } }, orderBy: [{ stage: "asc" }, { batchNo: "asc" }] })
+    : [];
+  const batchUserIds = [...new Set(receiptBatches.map((b) => b.recordedBy).filter((x): x is string => !!x && !auditUserMap.has(x)))];
+  if (batchUserIds.length) {
+    const extra = await prisma.user.findMany({ where: { id: { in: batchUserIds } }, select: { id: true, name: true, email: true } });
+    extra.forEach((u) => auditUserMap.set(u.id, u.name || u.email));
+  }
+
   const isOtherDc = dc.movementType !== "MATERIAL";
   const isNormalOtherDc = isOtherDc && !dc.isCommercialService;
 
@@ -742,6 +758,56 @@ export default async function DcDetailPage({ params }: { params: Promise<{ id: s
       {/* OMS SYNC: only for a DC created from an OMS vendor request */}
       {dcRaw.omsIntentId && !user?.roleKeys?.includes("VENDOR") && (
         <OmsSyncPanel dcId={dcRaw.id} omsIntentId={dcRaw.omsIntentId} isAdmin={!!user?.roleKeys?.includes("ADMIN")} />
+      )}
+
+      {/* PARTIAL RECEIPT HISTORY */}
+      {receiptBatches.length > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3" data-testid="receipt-batch-history">
+          <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider border-b border-slate-200 pb-2">
+            Receipt Batches &amp; Partial History
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                  <th className="py-1.5 pr-3">Stage</th>
+                  <th className="py-1.5 pr-3">Batch</th>
+                  <th className="py-1.5 pr-3">Date</th>
+                  <th className="py-1.5 pr-3 text-right">This batch</th>
+                  <th className="py-1.5 pr-3 text-right">Total so far</th>
+                  <th className="py-1.5 pr-3 text-right">Remaining</th>
+                  <th className="py-1.5 pr-3">Result</th>
+                  <th className="py-1.5 pr-3">Vehicle / Invoice</th>
+                  <th className="py-1.5 pr-3">Remarks</th>
+                  <th className="py-1.5">Recorded by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {receiptBatches.map((b) => {
+                  const exp = b.expectedQty != null ? Number(b.expectedQty) : 0;
+                  return (
+                    <tr key={b.id} className="border-b border-slate-100">
+                      <td className="py-1.5 pr-3 font-semibold">{b.stage === "SECURITY" ? "Security gate" : "Store"}</td>
+                      <td className="py-1.5 pr-3 font-mono">#{b.batchNo}</td>
+                      <td className="py-1.5 pr-3">{(b.receivedDate ?? b.createdAt).toLocaleDateString("en-IN")}</td>
+                      <td className="py-1.5 pr-3 text-right font-mono font-bold">{Number(b.quantity)}</td>
+                      <td className="py-1.5 pr-3 text-right font-mono">{Number(b.cumulativeQty)}{exp > 0 ? ` / ${exp}` : ""}</td>
+                      <td className="py-1.5 pr-3 text-right font-mono">{exp > 0 ? Math.max(exp - Number(b.cumulativeQty), 0) : "—"}</td>
+                      <td className="py-1.5 pr-3">
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${b.isPartial ? "bg-orange-100 text-orange-900" : "bg-emerald-100 text-emerald-900"}`}>
+                          {b.isPartial ? "PARTIAL" : "COMPLETE"}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pr-3">{[b.vehicleNumber, b.invoiceNumber].filter(Boolean).join(" / ") || "—"}</td>
+                      <td className="py-1.5 pr-3">{b.remarks || "—"}</td>
+                      <td className="py-1.5 text-slate-500">{b.recordedBy ? (auditUserMap.get(b.recordedBy) || b.recordedBy) : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {/* AUDIT TRAIL */}
