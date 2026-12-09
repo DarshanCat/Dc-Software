@@ -323,6 +323,13 @@ async function postToOms(path: string, body: unknown): Promise<SendResult> {
     } catch {
       /* no body */
     }
+    // OMS returns 409 (instead of a silent no-op) when a retry arrives after an earlier attempt already
+    // landed on its side - e.g. the response to an earlier try timed out on our end after OMS had in fact
+    // already applied it. The desired end state is already true, so this is a success, not a failure to
+    // keep retrying forever.
+    if (res.status === 409 && /already been fully received|already fully received/i.test(detail)) {
+      return { ok: true };
+    }
     return { ok: false, error: `OMS replied ${res.status}${detail ? `: ${detail}` : ""}` };
   } catch (e) {
     const name = e instanceof Error ? e.name : "";
