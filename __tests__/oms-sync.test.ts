@@ -141,8 +141,13 @@ describe("event bodies match the contract", () => {
     expect(prod.ok && prod.body.dispatched_qty).toBe(50);                 // production DCs still report what Security entered
   });
 
-  it("vendor-trips cannot be built from a quantity in KG (it must not claim pieces)", () => {
+  it("a DC priced/measured in KG (rmUom) reports the request's finished pieces, like a conversion DC", () => {
     const r = buildOmsEventBody("vendor-trips", dc({ rmUom: "KG" }), intent, "e");
+    expect(r.ok && r.body.dispatched_qty).toBe(120);
+  });
+
+  it("a quantity in KG with no intent to fall back on cannot be built (it must not claim pieces)", () => {
+    const r = buildOmsEventBody("vendor-trips", dc({ rmUom: "KG" }), null, "e");
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toMatch(/KG/);
   });
@@ -360,6 +365,16 @@ describe("outbox: sender", () => {
     expect(failed.lastError).toMatch(/409/);
     expect(failed.nextAttemptAt).toBeInstanceOf(Date);
     expect(db.omsIntegrationEvent.update.mock.calls.some((c) => c[0].where.id === "a2")).toBe(false);
+  });
+
+  it("a 409 \"already fully received\" is treated as success, not retried forever", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 409, text: async () => '{"detail":"DC #DC-2026-001137 has already been fully received."}' });
+    vi.stubGlobal("fetch", fetchMock);
+    db.omsIntegrationEvent.findMany.mockResolvedValue(storedEvents([{ id: "r1", eventType: "returns", omsIntentId: "intent-R", payload: { event_id: "r1" } }]));
+    db.deliveryChallan.findUnique.mockResolvedValue(dc());
+    const r = await flushOmsEvents();
+    expect(r).toEqual({ sent: 1, failed: 0, waiting: 0 });
+    expect(db.omsIntegrationEvent.update.mock.calls[0][0].data).toMatchObject({ status: "SENT" });
   });
 
   it("an unreachable OMS or a timeout is recorded, not thrown", async () => {
