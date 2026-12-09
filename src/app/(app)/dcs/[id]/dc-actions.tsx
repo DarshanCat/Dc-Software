@@ -121,6 +121,7 @@ export function DcActions({
   const [secInvoiceFile, setSecInvoiceFile] = useState<File | null>(null);
   const [secVehicle, setSecVehicle] = useState("");
   const [secRemarks, setSecRemarks] = useState("");
+  const [secMode, setSecMode] = useState<"AUTO" | "MORE" | "FINAL">("AUTO");
 
   // Store Verification (Store records storeReceivedQty and store weights)
   // storeReceivedQty on the DC is the CUMULATIVE total already received across
@@ -136,7 +137,8 @@ export function DcActions({
   const [storeGatingWeight, setStoreGatingWeight] = useState("");
   const [storeBoringWeight, setStoreBoringWeight] = useState("");
   const [storeRemarks, setStoreRemarks] = useState("");
-  const [storeFinalReceipt, setStoreFinalReceipt] = useState(false);
+  const [storeMode, setStoreMode] = useState<"AUTO" | "MORE" | "FINAL">("AUTO");
+  const storeFinalReceipt = storeMode === "FINAL";
 
   // Manager Payment Approval (Quality results are read-only)
   const [managerRemarks, setManagerRemarks] = useState("");
@@ -557,6 +559,23 @@ export function DcActions({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Security Gate Remarks</label>
                 <Input value={secRemarks} onChange={(e) => setSecRemarks(e.target.value)} placeholder="Gate return remarks" />
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Is this the whole delivery? *</label>
+                <select
+                  value={secMode}
+                  onChange={(e) => setSecMode(e.target.value as "AUTO" | "MORE" | "FINAL")}
+                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-xs font-semibold"
+                >
+                  <option value="AUTO">Let the system decide from the expected quantity</option>
+                  <option value="MORE">Partial — more material is still to come</option>
+                  <option value="FINAL">Final — nothing more is coming (close it as it is)</option>
+                </select>
+                {secMode === "MORE" && (
+                  <p className="mt-1 text-[11px] text-amber-700 font-semibold">
+                    This batch is saved to the partial history and the DC stays open for the remaining batches.
+                  </p>
+                )}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" onClick={() => setModal(null)} disabled={busy}>Cancel</Button>
@@ -580,6 +599,8 @@ export function DcActions({
                       invoiceNumber: secInvoiceNo,
                       vehicleNumber: secVehicle,
                       remarks: secRemarks,
+                      moreToCome: secMode === "MORE",
+                      finalReceipt: secMode === "FINAL",
                     });
                   })
                 }
@@ -672,16 +693,23 @@ export function DcActions({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Store Remarks</label>
                 <Input value={storeRemarks} onChange={(e) => setStoreRemarks(e.target.value)} placeholder="Store location or verification notes" />
               </div>
-              {Number(storeReceivedQtyInput) > 0 && storeAlreadyReceived + Number(storeReceivedQtyInput) < storeExpectedQty - 0.001 && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={storeFinalReceipt}
-                    onChange={(e) => setStoreFinalReceipt(e.target.checked)}
-                  />
-                  No more material expected — accept this as final despite the shortfall
-                </label>
-              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Is this the whole delivery? *</label>
+                <select
+                  value={storeMode}
+                  onChange={(e) => setStoreMode(e.target.value as "AUTO" | "MORE" | "FINAL")}
+                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-xs font-semibold"
+                >
+                  <option value="AUTO">Let the system decide from the expected quantity</option>
+                  <option value="MORE">Partial — more material is still to come</option>
+                  <option value="FINAL">Final — nothing more is coming (close it as it is)</option>
+                </select>
+                {storeMode === "MORE" && (
+                  <p className="mt-1 text-[11px] text-amber-700 font-semibold">
+                    This batch is saved to the partial history and the DC stays open for the remaining batches.
+                  </p>
+                )}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" onClick={() => setModal(null)} disabled={busy}>Cancel</Button>
@@ -694,14 +722,15 @@ export function DcActions({
                       storeGatingWeight: storeGatingWeight ? Number(storeGatingWeight) : undefined,
                       storeBoringWeight: storeBoringWeight ? Number(storeBoringWeight) : undefined,
                       storeRemarks,
-                      finalReceipt: storeFinalReceipt,
+                      finalReceipt: storeMode === "FINAL",
+                      moreToCome: storeMode === "MORE",
                     }),
                   )
                 }
                 disabled={busy || !storeReceivedQtyInput || Number(storeReceivedQtyInput) <= 0}
                 className="bg-cyan-700 text-white"
               >
-                {storeAlreadyReceived + Number(storeReceivedQtyInput || 0) < storeExpectedQty - 0.001 && !storeFinalReceipt
+                {storeMode === "MORE" || (storeMode === "AUTO" && storeAlreadyReceived + Number(storeReceivedQtyInput || 0) < storeExpectedQty - 0.001)
                   ? "Record Partial Receipt"
                   : "Submit Store Verification"}
               </Button>

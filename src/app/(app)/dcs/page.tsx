@@ -465,6 +465,7 @@ export default async function DcsPage({
               <option value="APPROVED">Approved</option>
               <option value="DISPATCHED">Dispatched</option>
               <option value="AT_VENDOR">At Vendor</option>
+              <option value="SECURITY_PARTIALLY_RETURNED">Partially Returned (Gate)</option>
               <option value="SECURITY_RETURNED">Security Returned</option>
               <option value="PARTIALLY_RECEIVED">Partially Received</option>
               <option value="STORE_VERIFIED">Store Verified</option>

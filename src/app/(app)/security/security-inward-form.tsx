@@ -44,6 +44,7 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [transporter, setTransporter] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [mode, setMode] = useState<"AUTO" | "MORE" | "FINAL">("AUTO");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +86,8 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
         vehicleNumber: vehicleNumber.trim() || undefined,
         transporter: transporter.trim() || undefined,
         remarks: remarks.trim() || undefined,
+        moreToCome: mode === "MORE",
+        finalReceipt: mode === "FINAL",
       });
 
       if (!res.ok) {
@@ -270,7 +273,24 @@ export function SecurityInwardForm({ dc, onSuccess }: SecurityInwardFormProps) {
                   </div>
                 </div>
 
-                <div>
+                                <div>
+                <label className="block font-semibold text-slate-700 mb-1">Is this the whole delivery? *</label>
+                <select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as "AUTO" | "MORE" | "FINAL")}
+                  className="w-full rounded border border-slate-300 bg-white p-2 text-xs font-semibold"
+                >
+                  <option value="AUTO">Let the system decide from the expected quantity</option>
+                  <option value="MORE">Partial — more material is still to come</option>
+                  <option value="FINAL">Final — nothing more is coming (close it as it is)</option>
+                </select>
+                {mode === "MORE" && (
+                  <p className="mt-1 text-[11px] text-amber-700 font-semibold">
+                    This batch is saved to the partial history and the DC stays open for the remaining batches.
+                  </p>
+                )}
+              </div>
+<div>
                   <label className="block font-semibold text-slate-700 mb-1">Return Remarks</label>
                   <textarea
                     rows={2}

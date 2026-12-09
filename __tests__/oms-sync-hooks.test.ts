@@ -19,6 +19,7 @@ vi.mock("@/lib/db", () => {
   const p: Record<string, unknown> = {
     deliveryChallan: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     deliveryChallanItem: { create: vi.fn() },
+    dcReceiptBatch: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
     statusHistory: { create: vi.fn() },
     omsWoIntent: { findUnique: vi.fn(), update: vi.fn() },
     vendor: { findUnique: vi.fn() },
@@ -110,12 +111,12 @@ describe("store verification -> returns (both entry points)", () => {
   it("submitStoreVerification", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
     expect(await submitStoreVerification("dc-1", { storeReceivedQty: 200 })).toEqual({ ok: true, status: "STORE_VERIFIED" });
-    expect(emit).toHaveBeenCalledWith("returns", "dc-1");
+    expect(emit).toHaveBeenCalledWith("returns", "dc-1", { good_qty: 200 });
   });
   it("confirmStoreReceipt", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
     expect((await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 200 })).ok).toBe(true);
-    expect(emit).toHaveBeenCalledWith("returns", "dc-1");
+    expect(emit).toHaveBeenCalledWith("returns", "dc-1", { good_qty: 200 });
   });
   it("neither fires for a normal DC", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ status: "SECURITY_RETURNED" }));
@@ -123,11 +124,23 @@ describe("store verification -> returns (both entry points)", () => {
     await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 200 });
     expect(emit).not.toHaveBeenCalled();
   });
-  it("does not fire 'returns' for a partial receipt that doesn't complete the quantity", async () => {
+  it("reports a partial receipt to OMS as its own batch (OMS tracks what is still at the vendor)", async () => {
     db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
     const res = await submitStoreVerification("dc-1", { storeReceivedQty: 118 });
     expect(res).toEqual({ ok: true, status: "PARTIALLY_RECEIVED" });
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith("returns", "dc-1", { good_qty: 118 });
+  });
+  it("confirmStoreReceipt reports a partial batch to OMS with its own count", async () => {
+    db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED" }));
+    const res = await confirmStoreReceipt({ dcId: "dc-1", storeReceivedQty: 118 });
+    expect(res.ok).toBe(true);
+    expect(emit).toHaveBeenCalledWith("returns", "dc-1", { good_qty: 118 });
+  });
+  it("an explicit 'more to come' batch with no expected quantity is partial and still reported to OMS", async () => {
+    db.deliveryChallan.findUnique.mockResolvedValue(dcRow({ omsIntentId: "intent-1", status: "SECURITY_RETURNED", actualInwardQty: null, securityFgQuantity: null }));
+    const res = await submitStoreVerification("dc-1", { storeReceivedQty: 30, moreToCome: true });
+    expect(res).toEqual({ ok: true, status: "PARTIALLY_RECEIVED" });
+    expect(emit).toHaveBeenCalledWith("returns", "dc-1", { good_qty: 30 });
   });
 });
 

@@ -13,6 +13,7 @@ const prismaMock = {
       return updated;
     }),
   },
+  dcReceiptBatch: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
   statusHistory: { create: vi.fn().mockResolvedValue({}) },
   auditLog: { create: vi.fn().mockResolvedValue({}) },
   user: { findMany: vi.fn().mockResolvedValue([]) },

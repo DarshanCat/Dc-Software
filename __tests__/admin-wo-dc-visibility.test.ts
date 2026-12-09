@@ -86,7 +86,7 @@ describe("STORES: required Store/DC/WO visibility, no cross-role edit permission
       PERMISSIONS.MANAGER_FINAL_APPROVE,
       PERMISSIONS.PAYMENT_APPROVE,
       PERMISSIONS.SECURITY_DISPATCH,
-      PERMISSIONS.SECURITY_RETURN,
+      // SECURITY_RETURN was deliberately granted to Stores (owner decision, Dec 2026): Stores also records the gate inward, partial batches included.
       PERMISSIONS.RECEIPT_EDIT, // Quality's Good/Rejection/Scrap entry
       PERMISSIONS.ACCOUNTS_PAYMENT_ENTRY,
       PERMISSIONS.DC_CLOSE,

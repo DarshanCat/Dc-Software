@@ -10,6 +10,7 @@ vi.mock("@/lib/db", () => ({
       update: vi.fn(),
       delete: vi.fn(),
     },
+    dcReceiptBatch: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
     statusHistory: {
       create: vi.fn(),
       deleteMany: vi.fn(),

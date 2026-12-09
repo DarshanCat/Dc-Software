@@ -82,6 +82,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, string[]> = {
   STORES: [
     P.DASHBOARD_VIEW,
     P.DC_CREATE, P.DC_VIEW, P.DC_EDIT, P.DC_DISPATCH, P.STORE_VERIFY,
+    P.SECURITY_RETURN, // Stores may also record the gate inward (partial batches included)
     P.RECEIPT_CREATE, P.RECEIPT_VIEW,
     P.SCRAP_CREATE, P.SCRAP_VIEW, P.SCRAP_EDIT,
     P.RECONCILIATION_VIEW,
