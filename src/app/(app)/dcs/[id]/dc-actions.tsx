@@ -16,6 +16,7 @@ import {
   submitPaymentApproval,
   submitAccountsPaymentEntry,
   closeDc,
+  reopenStoreVerificationByAdmin,
 } from "@/server/dcs/actions";
 import { deleteDraftDc, deleteTestDc } from "@/server/dcs/extended-actions";
 import { Button } from "@/components/ui/button";
@@ -95,12 +96,14 @@ export function DcActions({
     | "ACCOUNTS_ENTRY"
     | "DELETE_DRAFT"
     | "DELETE_TEST_DC"
+    | "REOPEN_STORE_VERIFY"
     | null
   >(null);
 
   // Modal Inputs
   const [approvedByName, setApprovedByName] = useState("");
   const [rejectReason, setRejectReason] = useState("");
+  const [reopenReason, setReopenReason] = useState("");
 
   // Security Dispatch
   const [dispatchQty, setDispatchQty] = useState(String(dcData.rmQuantity || ""));
@@ -302,6 +305,18 @@ export function DcActions({
           </Button>
         )}
 
+        {/* STORE_VERIFIED, more material actually arrived after it was marked complete -> reopen for another batch */}
+        {status === "STORE_VERIFIED" && dcData.movementType === "MATERIAL" && permissions.canClose && (
+          <Button
+            disabled={busy}
+            onClick={() => { setReopenReason(""); setModal("REOPEN_STORE_VERIFY"); }}
+            variant="secondary"
+            className="border border-amber-400 text-amber-800 hover:bg-amber-50 font-semibold"
+          >
+            Reopen for Additional Receipt
+          </Button>
+        )}
+
         {/* 8. QUALITY_COMPLETED / FINAL_APPROVED -> APPROVED_FOR_PAYMENT */}
         {(status === "QUALITY_COMPLETED" || status === "FINAL_APPROVED") && permissions.canPaymentApprove && (
           <Button disabled={busy} onClick={() => setModal("FINAL_APPROVE")} className="bg-emerald-700 hover:bg-emerald-800 text-white">
@@ -427,6 +442,39 @@ export function DcActions({
               <Button variant="secondary" onClick={() => setModal(null)} disabled={busy}>Cancel</Button>
               <Button onClick={() => handleAction(() => rejectDcToDraft(dcId, rejectReason))} disabled={busy} className="bg-red-600 text-white">
                 Return to Draft
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REOPEN FOR ADDITIONAL STORE RECEIPT MODAL */}
+      {modal === "REOPEN_STORE_VERIFY" && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md bg-white rounded-xl shadow-xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Reopen for Additional Store Receipt</h3>
+            <p className="text-xs text-slate-600">
+              This DC was marked Store Verified (closed), but more material arrived from the vendor. Reopening
+              moves it back to Partially Received so you can record another batch - the quantity already
+              received stays as-is; the new batch adds on top of it.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason *</label>
+              <Input
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="e.g. Additional 200 nos arrived from vendor after verification"
+                autoFocus
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setModal(null)} disabled={busy}>Cancel</Button>
+              <Button
+                onClick={() => handleAction(() => reopenStoreVerificationByAdmin(dcId, reopenReason))}
+                disabled={busy || !reopenReason.trim()}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
+              >
+                Reopen DC
               </Button>
             </div>
           </div>
