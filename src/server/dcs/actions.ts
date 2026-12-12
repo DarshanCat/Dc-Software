@@ -961,6 +961,59 @@ export async function submitStoreVerification(
   return { ok: true, status: newStatus };
 }
 
+/**
+ * Reopens a DC that was marked Store Verified (closed) too early - e.g. more material arrives from the
+ * vendor after Stores already signed off the receipt as complete. Moves it back to Partially Received so
+ * submitStoreVerification accepts another batch; the quantity already recorded is untouched, the next
+ * batch just adds on top of it. Admin/Accounts only (same gate as closing a DC) since this reverses a
+ * completed step.
+ */
+export async function reopenStoreVerificationByAdmin(
+  dcId: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const user = await getSessionUser();
+  const permCheck = await checkPermission(user, PERMISSIONS.DC_CLOSE);
+  if (!permCheck.ok) return permCheck;
+
+  if (!reason || !reason.trim()) return { ok: false, error: "A reason is required to reopen this DC." };
+
+  const dc = await prisma.deliveryChallan.findUnique({ where: { id: dcId } });
+  if (!dc) return { ok: false, error: "DC not found." };
+  if (dc.status !== "STORE_VERIFIED") {
+    return { ok: false, error: `Only a DC currently in Store Verified status can be reopened this way. Current: ${dc.status}` };
+  }
+
+  await prisma.$transaction([
+    prisma.deliveryChallan.update({
+      where: { id: dcId },
+      data: { status: "PARTIALLY_RECEIVED" },
+    }),
+    prisma.statusHistory.create({
+      data: {
+        dcId,
+        fromStatus: dc.status,
+        toStatus: "PARTIALLY_RECEIVED",
+        changedBy: user!.id,
+        reason: `Reopened for additional Store Verification: ${reason.trim()}`,
+      },
+    }),
+  ]);
+
+  await writeAudit(prisma, {
+    userId: user!.id,
+    action: "STORE_VERIFICATION_REOPENED",
+    module: "DeliveryChallan",
+    entityType: "DeliveryChallan",
+    entityId: dcId,
+    reason: reason.trim(),
+  });
+
+  revalidatePath(`/dcs/${dcId}`);
+  revalidatePath("/dcs");
+  return { ok: true };
+}
+
 // ================= 8B. CUSTODIAN VERIFICATION (OTHER DCS: SECURITY_RETURNED -> CUSTODIAN_VERIFIED / APPROVED_FOR_PAYMENT) =================
 
 export async function submitCustodianVerification(
